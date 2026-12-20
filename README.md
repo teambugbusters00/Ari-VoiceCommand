@@ -90,20 +90,6 @@ With Ollama for the LLM, Whisper for speech recognition, CosyVoice3 for speech s
 
 ## Documentation
 
-The documents below are written in Korean.
 
-- **[User guide](./docs/USAGE.md)** — settings, providers and speech engines, skills, automation examples
-- **[Documentation index](./docs/README.md)** — all documents, architecture diagram, local decision evaluation results
-- **[Release notes](https://github.com/DO0OG/Ari-VoiceCommand/releases)** — changes in each version
-- For developers: [Plugins](./docs/PLUGIN_GUIDE.md) · [MCP server and tools](./docs/MCP_SERVER.md) · [Autonomous agent](./docs/AGENT_ADVANCED.md) · [Local decision engine](./docs/LOCAL_DECISION_ENGINE.md) · [Themes](./docs/THEME_CUSTOMIZATION.md) · [Credentials](./docs/CREDENTIALS.md) · [Contributing](./docs/CONTRIBUTING.md)
-
-Contributions are always welcome.
-
-## Assets & credits
-
-- Default character illustrations by **JAraTang**: <https://www.pixiv.net/users/78194943>
-- `DNFBitBitv2` font, official source: <https://df.nexon.com/data/font/dnfbitbitv2>
-
-Check the font's usage terms before redistributing or reusing it outside this project.
 
 
