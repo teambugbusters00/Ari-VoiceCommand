@@ -1,0 +1,96 @@
+"""Headless checks for the preview; no provider requests and no real secrets."""
+from dataclasses import replace
+import unittest
+from unittest.mock import patch
+
+from ari_preview import NoRedirect, Session, chat, make_chat_request, validate
+
+
+class AriPreviewTests(unittest.TestCase):
+    def setUp(self):
+        self.session = Session("English", "OpenAI", "sample-model", "demo-key")
+
+    def test_credentials_in_headers_only_and_not_repr(self):
+        url, data, headers = make_chat_request(
+            self.session, [{"role": "user", "content": "Hello"}],
+        )
+        self.assertEqual(url, "https://api.openai.com/v1/chat/completions")
+        self.assertEqual(headers, {"Authorization": "Bearer demo-key"})
+        self.assertNotIn("demo-key", str(data))
+        self.assertNotIn("demo-key", repr(self.session))
+
+    def test_opt_in_relay_contract_and_hindi(self):
+        session = replace(self.session, language="हिन्दी", provider="Z.AI (GLM)",
+                          relay="https://ari-test.onrender.com/v1/", token="only-token")
+        url, data, headers = make_chat_request(session, [])
+        self.assertEqual(url, "https://ari-test.onrender.com/v1/chat/completions")
+        self.assertEqual(headers["X-Ari-Provider"], "zai")
+        self.assertEqual(headers["X-Ari-Relay-Token"], "only-token")
+        self.assertNotIn("only-token", repr(session))
+        self.assertIn("Hindi", data["messages"][0]["content"])
+
+    def test_invalid_destinations_and_secrets_are_rejected(self):
+        for url in ("http://service.onrender.com", "https://service.onrender.com.evil.test",
+                    "https://evil.test@service.onrender.com", "https://service.onrender.com/?next=evil"):
+            with self.subTest(url=url), self.assertRaises(ValueError):
+                validate(replace(self.session, relay=url, token="only-token"))
+        with self.assertRaises(ValueError):
+            validate(replace(self.session, key="demo\r\ninjected"))
+        self.assertIsNone(NoRedirect().redirect_request())
+
+    def test_voice_requires_key_and_authorized_voice_id(self):
+        with self.assertRaises(ValueError):
+            validate(replace(self.session, eleven_key="eleven-secret"))
+        voice = replace(self.session, eleven_key="eleven-secret", voice_id="authorizedVoiceId")
+        validate(voice)
+        self.assertNotIn("eleven-secret", repr(voice))
+
+    @patch("ari_preview.read_response", return_value=b'{"choices":[{"message":{"content":"Hello!"}}]}')
+    def test_real_chat_entrypoint_with_stubbed_provider(self, read):
+        self.assertEqual(chat(self.session, [{"role": "user", "content": "Hello"}]), "Hello!")
+        self.assertEqual(read.call_count, 1)
+
+class LocalActionTests(unittest.TestCase):
+    def test_only_fixed_apps_are_recognized(self):
+        from ari_preview import local_action
+        self.assertEqual(local_action("Open Calculator."), ("Calculator", "calc.exe"))
+        self.assertEqual(local_action("नोटपैड खोलो"), ("Notepad", "notepad.exe"))
+        self.assertIsNone(local_action("open calculator and run powershell"))
+        self.assertIsNone(local_action("open https://example.com"))
+
+    def test_chrome_recognized_only_as_fixed_local_launch(self):
+        from ari_preview import local_action
+        self.assertEqual(local_action("Chrome खोल दे!"), ("Chrome", "chrome.exe"))
+        self.assertIsNone(local_action("open chrome at example.com"))
+        self.assertIsNone(local_action("open chrome --headless"))
+
+    def test_queue_is_fifo_bounded_and_clearable(self):
+        from ari_preview import RequestQueue
+        q = RequestQueue(maximum=2)
+        self.assertTrue(q.add("first"))
+        self.assertTrue(q.add("second"))
+        self.assertFalse(q.add("third"))
+        self.assertEqual(q.next(), "first")
+        q.clear()
+        self.assertIsNone(q.next())
+
+    @patch("ari_preview.read_response", return_value=b'{"output":[{"type":"message","content":[{"type":"output_text","text":"Hi"}]}]}')
+    def test_grok_uses_direct_responses_without_retention(self, read):
+        s = Session("English", "xAI (Grok)", "grok-4.6", "demo-key")
+        self.assertEqual(chat(s, [{"role":"user","content":"Hello"}]), "Hi")
+        self.assertEqual(read.call_args.args[0],"https://api.x.ai/v1/responses")
+        self.assertEqual(read.call_args.args[1]["store"], False)
+        with self.assertRaises(ValueError):
+            make_chat_request(replace(s, relay="https://ari.onrender.com", token="demo-token"), [])
+
+    def test_browser_commands_are_explicit_and_keep_query_as_data(self):
+        from ari_preview import browser_action
+        self.assertEqual(browser_action("Ari, open YouTube".replace(",", "")),
+                         ("youtube", "https://www.youtube.com/", False))
+        self.assertEqual(browser_action("go to Chrome and open YouTube"),
+                         ("youtube", "https://www.youtube.com/", True))
+        self.assertEqual(browser_action("Google पर हिंदी कविता खोजो")[0], "google")
+        self.assertEqual(browser_action("search YouTube for a&b"),
+                         ("youtube", "https://www.youtube.com/results?search_query=a%26b", False))
+        self.assertIsNone(browser_action("open file:///C:/Windows"))
+        self.assertIsNone(browser_action("open YouTube and run a command"))

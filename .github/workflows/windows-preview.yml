@@ -1,0 +1,94 @@
+name: Ari Windows preview
+
+on:
+  push:
+    branches: ['main']
+    paths:
+      - 'VoiceCommand/ari_preview.py'
+      - '.github/workflows/windows-preview.yml'
+      - 'LICENSE'
+      - 'docs/ARI_PREVIEW_NOTICE.md'
+  workflow_dispatch:
+    inputs:
+      reviewed_commit:
+        description: 'Full SHA of the reviewed preview commit'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - name: Verify preview commit
+        if: github.event_name == 'workflow_dispatch'
+        shell: pwsh
+        env:
+          REVIEWED_COMMIT: ${{ inputs.reviewed_commit }}
+        run: |
+          if ($env:REVIEWED_COMMIT -cnotmatch '^[0-9a-f]{40}$' -or $env:REVIEWED_COMMIT -cne $env:GITHUB_SHA) {
+            throw 'Run this workflow on main and enter that exact reviewed commit SHA.'
+          }
+
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.11.9'
+          architecture: 'x64'
+
+      - name: Run restricted preview tests
+        shell: pwsh
+        run: |
+          $env:PYTHONPATH = Join-Path $env:GITHUB_WORKSPACE "VoiceCommand"
+          python -m unittest discover -s VoiceCommand/tests -p test_ari_preview.py -v
+          if ($LASTEXITCODE -ne 0) { throw "Preview tests failed." }
+
+      - name: Stage only the restricted desktop entry point
+        id: stage
+        shell: pwsh
+        run: |
+          $source = Join-Path $env:GITHUB_WORKSPACE 'VoiceCommand'
+          if (-not (Test-Path (Join-Path $source 'ari_preview.py') -PathType Leaf)) {
+            throw 'Restricted desktop preview entry point is missing. Do not substitute VoiceCommand/Main.py.'
+          }
+          $staging = Join-Path $env:RUNNER_TEMP 'ari-preview-build'
+          New-Item -ItemType Directory -Path $staging | Out-Null
+          Copy-Item -LiteralPath (Join-Path $source 'ari_preview.py') -Destination $staging
+          "path=$staging" >> $env:GITHUB_OUTPUT
+
+      - name: Build unsigned Ari preview
+        shell: pwsh
+        working-directory: ${{ steps.stage.outputs.path }}
+        run: |
+          python -m pip install --disable-pip-version-check --only-binary=:all: --report build-deps.json PyInstaller==6.16.0
+          if ($LASTEXITCODE -ne 0) { throw 'Dependency installation failed.' }
+          python -m PyInstaller --noconfirm --clean --onefile --windowed --name Ari-Preview ari_preview.py
+          if ($LASTEXITCODE -ne 0) { throw 'Preview build failed.' }
+          $exe = Get-Item dist/Ari-Preview.exe
+          if ($exe.Length -lt 2) { throw 'Preview executable is empty.' }
+          $stream = $exe.OpenRead()
+          try {
+            if ($stream.ReadByte() -ne 77 -or $stream.ReadByte() -ne 90) { throw 'Not a Windows PE file.' }
+          } finally {
+            $stream.Dispose()
+          }
+          Move-Item build-deps.json dist/
+          Copy-Item -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'LICENSE') -Destination dist/LICENSE.txt
+          $notice = Join-Path $env:GITHUB_WORKSPACE 'docs/ARI_PREVIEW_NOTICE.md'
+          if (Test-Path -LiteralPath $notice -PathType Leaf) { Copy-Item -LiteralPath $notice -Destination dist/ }
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $exe.FullName).Hash.ToLowerInvariant()
+          "$hash  Ari-Preview.exe" | Set-Content -Encoding ascii dist/SHA256SUMS.txt
+          "Source commit: $env:GITHUB_SHA`nUnsigned development preview. Not a public release." | Set-Content -Encoding utf8 dist/BUILD-INFO.txt
+
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        with:
+          name: Ari-unsigned-windows-preview-${{ github.sha }}
+          path: ${{ steps.stage.outputs.path }}/dist/
+          if-no-files-found: error
+          retention-days: 5
