@@ -175,6 +175,18 @@ LOCAL_ACTIONS = {"open calculator": ("Calculator", "calc.exe"),
                  "क्रोम खोलो": ("Chrome", "chrome.exe")}
 
 
+LOCAL_ACTIONS.update({
+    "open paint": ("Paint", "mspaint.exe"),
+    "पेंट खोलो": ("Paint", "mspaint.exe"),
+    "open file explorer": ("File Explorer", "explorer.exe"),
+    "file explorer खोलो": ("File Explorer", "explorer.exe"),
+    "फाइल एक्सप्लोरर खोलो": ("File Explorer", "explorer.exe"),
+    "open windows settings": ("Windows Settings", "ms-settings:"),
+    "open settings": ("Windows Settings", "ms-settings:"),
+    "सेटिंग्स खोलो": ("Windows Settings", "ms-settings:"),
+})
+
+
 def local_action(text):
     """Only explicit user text, never model output, is eligible."""
     return LOCAL_ACTIONS.get(" ".join(text.casefold().strip(" .!?।").split()))
@@ -299,14 +311,19 @@ def launch_browser(action):
 
 
 def launch_local(executable):
-    if os.name != "nt" or executable not in {"calc.exe", "notepad.exe", "chrome.exe"}:
+    if os.name != "nt" or executable not in {app[1] for app in LOCAL_ACTIONS.values()}:
         raise ValueError("Unavailable local action")
     if executable == "chrome.exe":
         os.startfile(chrome_path())
         return
+    if executable == "ms-settings:":
+        os.startfile("ms-settings:")
+        return
     import ctypes
     directory = ctypes.create_unicode_buffer(32768)
-    size = ctypes.windll.kernel32.GetSystemDirectoryW(directory, len(directory))
+    get_path = (ctypes.windll.kernel32.GetWindowsDirectoryW if executable == "explorer.exe"
+                else ctypes.windll.kernel32.GetSystemDirectoryW)
+    size = get_path(directory, len(directory))
     if not 0 < size < len(directory):
         raise OSError("System directory unavailable")
     os.startfile(os.path.join(directory.value, executable))
@@ -315,7 +332,7 @@ def launch_local(executable):
 class ActivityJournal:
     """Optional, per-OS-user log of action labels only; no transcript, URLs or keys."""
 
-    LABELS = frozenset({"Calculator", "Notepad", "Chrome", "Google", "Youtube"})
+    LABELS = frozenset({app[0] for app in LOCAL_ACTIONS.values()} | {"Google", "Youtube"})
 
     def __init__(self, path=None):
         self.path = Path(path) if path else Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".local" / "share") / "AriPreview" / "activity.sqlite3"
@@ -649,8 +666,8 @@ class AriPreview:
                                        f"“{suggestion}” लिखकर देखें। अभी कुछ नहीं खोला।"))
                 return
             self.add("Ari", self.tr(
-                "Offline mode opens Calculator, Notepad or Chrome. Web search and AI chat require online mode.",
-                "ऑफ़लाइन मोड में Calculator, Notepad या Chrome खोल सकते हैं। वेब सर्च और AI चैट के लिए ऑनलाइन मोड चाहिए।"))
+                "Commands only mode opens supported apps. Web search and AI chat require a hosted session.",
+                "इस मोड में समर्थित ऐप खोल सकते हैं। वेब सर्च और AI चैट के लिए hosted session चाहिए।"))
             return
         if action or web:
             self.add(self.tr("You", "आप"), text)

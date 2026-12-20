@@ -7,3 +7,5 @@ Direct provider access is preferred; the optional HTTPS relay is for operators w
 Request: `POST /v1/chat/completions` with `X-Ari-Relay-Token`, `X-Ari-Provider` (openai, groq, gemini, zai), and `Authorization: Bearer <provider key>`. Body: `{"model":"<model available to your provider account>","messages":[{"role":"user","content":"Hello"}]}`. Optional fields: temperature and max_tokens. The relay supports bounded non-streaming text only, not tools, file access, browser use, or PC actions.
 
 `GET /v1/capabilities` reports whether the optional text relay is configured and confirms that this deployment hosts no desktop model, receives no screen uploads, and does not execute desktop actions.
+
+HTTP serves bounded JSON only. The deployment does not mount the source directory or enable API documentation routes. Unhandled exceptions return generic JSON without stack traces. The relay remains token-gated; public health and capabilities expose only status. This is separate from GitHub visibility: a public repository still exposes its published source.

@@ -37,3 +37,5 @@ Open Ari, select an already-installed local Ollama vision model, type an optiona
 ### Session Quick Open
 
 Enable **Allow apps and browser actions** and **Quick open** once when you want known actions to run without a second prompt. It resets when Ari exits. For example, “open Chrome and open YouTube” opens that fixed homepage in Chrome, not two separate tasks. No API key is needed. Enabling this is an explicit exception for opening known homepages in Commands only mode, since the browser may connect to the internet. Search queries still ask for confirmation in hosted mode; local Ollama mode keeps web actions disabled. No arbitrary URLs, clicks, file deletion, or sending messages are approved by this toggle. Dry run still launches nothing.
+
+Quick Open also supports launching Paint, File Explorer and Windows Settings where available. Launching those apps does not grant Ari permission to read, modify or delete files, adjust settings, or interact inside apps.

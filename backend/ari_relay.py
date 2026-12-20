@@ -8,6 +8,7 @@ from time import monotonic
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
 
 PROVIDERS = {
     "openai": "https://api.openai.com/v1/chat/completions",
@@ -16,8 +17,20 @@ PROVIDERS = {
     "zai": "https://api.z.ai/api/paas/v4/chat/completions",
 }
 MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}", re.ASCII)
-app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+app = FastAPI(debug=False, docs_url=None, redoc_url=None, openapi_url=None)
 _calls = deque()
+
+
+@app.middleware("http")
+async def public_response_boundary(request: Request, call_next):
+    """Keep unmanaged errors and source details out of HTTP responses."""
+    try:
+        response = await call_next(request)
+    except Exception:
+        response = JSONResponse({"detail": "Internal server error"}, status_code=500)
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
 
 
 @app.get("/health")

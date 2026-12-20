@@ -258,3 +258,11 @@ class QuickOpenTests(unittest.TestCase):
         browser.assert_called_once_with(("youtube", "https://www.youtube.com/", True))
         prompt.assert_not_called()
         ui.send_text.assert_not_called()
+
+    def test_low_risk_builtin_apps_are_launch_only(self):
+        from ari_preview import can_skip_confirmation, local_action
+        for command in ("open paint", "open file explorer", "सेटिंग्स खोलो"):
+            self.assertTrue(can_skip_confirmation(local_action(command), None, True, True))
+        for command in ("open file explorer and delete the files", "open settings and disable antivirus",
+                        "open an arbitrary executable"):
+            self.assertIsNone(local_action(command))
