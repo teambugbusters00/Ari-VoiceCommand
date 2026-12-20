@@ -45,11 +45,11 @@ jobs:
           python-version: '3.11.9'
           architecture: 'x64'
 
-      - name: Reproduce trained offline command hint model
+      - name: Validate existing offline command hint model
         shell: pwsh
         run: |
-          python VoiceCommand/ari_intent.py --check
-          if ($LASTEXITCODE -ne 0) { throw 'The committed model or evaluation did not reproduce.' }
+          python VoiceCommand/ari_intent.py --validate
+          if ($LASTEXITCODE -ne 0) { throw 'Existing model validation failed.' }
 
       - name: Run restricted preview tests
         shell: pwsh

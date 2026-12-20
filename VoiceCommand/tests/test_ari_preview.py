@@ -130,3 +130,32 @@ class OfflineAndActivityTests(unittest.TestCase):
         for phrase in ("do not open Chrome", "open notepad and delete all files", "search youtube"):
             self.assertIsNone(offline_hint(phrase))
         self.assertEqual(evaluate(load_model())["wrong_app"], 0)
+
+
+class DryRunTests(unittest.TestCase):
+    def test_supported_plan_and_offline_boundary(self):
+        from ari_preview import preview_action
+        self.assertEqual(preview_action("Chrome खोल दो"), None)
+        self.assertEqual(preview_action("Chrome खोलो", offline=True),
+                         {"name": "Chrome", "via": "Windows", "url": ""})
+        self.assertIsNone(preview_action("Open YouTube", offline=True))
+        self.assertEqual(preview_action("go to chrome and open youtube"),
+                         {"name": "Youtube", "via": "Chrome", "url": "https://www.youtube.com/"})
+        self.assertIsNone(preview_action("click anywhere and run powershell"))
+
+    @patch("ari_preview.launch_local")
+    @patch("ari_preview.launch_browser")
+    @patch("ari_preview.messagebox.askyesno")
+    def test_dry_run_send_never_launches_or_contacts_provider(self, confirm, browser, local):
+        from unittest.mock import Mock
+        from ari_preview import AriPreview
+        ui = AriPreview.__new__(AriPreview)
+        ui.session = Session("English", "", "", "", offline=True)
+        ui.entry, ui.preview_only, ui.add, ui.send_text = Mock(), Mock(), Mock(), Mock()
+        ui.preview_only.get.return_value = True
+        ui.entry.get.return_value = "Open Notepad"
+        ui.speaking = False
+        ui.send()
+        ui.add.assert_called_with("Ari", "Would open Notepad via Windows.\nNothing was opened or sent.")
+        for action in (confirm, browser, local, ui.send_text):
+            action.assert_not_called()

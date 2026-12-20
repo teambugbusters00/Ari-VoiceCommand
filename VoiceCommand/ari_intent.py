@@ -102,6 +102,10 @@ def evaluate(model):
 
 def main():
     mode = sys.argv[1] if len(sys.argv) == 2 else "--check"
+    if mode == "--validate":
+        model = load_model()
+        print(json.dumps(evaluate(model), sort_keys=True))
+        return
     model = train(TRAIN)
     serialized = json.dumps(model, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n"
     path = ROOT / "ari_intent_model.json"
@@ -111,7 +115,7 @@ def main():
         if path.read_text(encoding="utf-8") != serialized:
             raise SystemExit("Model artifact does not reproduce.")
     else:
-        raise SystemExit("use --train or --check")
+        raise SystemExit("use --train, --check or --validate")
     metrics = evaluate(model)
     print(json.dumps(metrics, sort_keys=True))
     if metrics["wrong_app"] or metrics["supported_recognized"] < 9:

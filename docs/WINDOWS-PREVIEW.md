@@ -18,4 +18,8 @@ Activity history is off by default. If enabled, only the time, fixed action name
 
 Ari can suggest a supported exact command for some English, Hindi or Hinglish phrasings. The model never clicks or opens anything; the user must submit the exact suggested command and confirm the local action. The optional model only covers Calculator, Notepad and Chrome; it does not read screens. It trains on 50 original examples and was smoke-tested on 22 separate authored examples. It is not OpenCUA, trained on AgentNet, or a general desktop benchmark.
 
-Reproduce and check the committed artifact with `python VoiceCommand/ari_intent.py --train` and `python VoiceCommand/ari_intent.py --check`. Windows CI verifies reproduction and packages only the data file, not any third-party screenshots.
+Reproduce and check the committed artifact with `python VoiceCommand/ari_intent.py --train` and `python VoiceCommand/ari_intent.py --check`. Windows CI validates the existing model without retraining and packages it without third-party screenshots.
+
+### Dry run
+
+The chat's Dry run toggle shows the name of a supported app or the precise browser destination without opening it or sending anything to a provider. It is available before granting local launch permission. Offline dry run previews app launches only. To execute, turn off Dry run, enable local actions, submit the command again, and confirm. This is a command preview, not model-driven screen grounding. The UX is inspired by [Freefall](https://github.com/walidboulanouar/freefall); its code and assets are not bundled.

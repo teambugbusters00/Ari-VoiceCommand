@@ -26,6 +26,13 @@ async def health():
     return {"status": "ok", "service": "ari-relay"}
 
 
+@app.get("/v1/capabilities")
+async def capabilities():
+    """Report what this deploy actually provides, without disclosing any credentials."""
+    return {"service": "ari-relay", "text_relay_enabled": len(os.environ.get("ARI_RELAY_TOKEN", "")) >= 32,
+            "hosted_desktop_model": False, "desktop_actions_remote": False, "screen_upload": False}
+
+
 @app.post("/v1/chat/completions")
 async def complete(request: Request):
     token = os.environ.get("ARI_RELAY_TOKEN", "")

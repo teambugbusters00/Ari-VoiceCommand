@@ -180,6 +180,18 @@ def browser_action(text):
     return None
 
 
+def preview_action(text, offline=False):
+    """Describe a known local action without launching anything or sending a request."""
+    app = local_action(text)
+    if app:
+        return {"name": app[0], "via": "Windows", "url": ""}
+    page = None if offline else browser_action(text)
+    if page:
+        site, url, chrome = page
+        return {"name": site.title(), "via": "Chrome" if chrome else "Default browser", "url": url}
+    return None
+
+
 def chrome_path():
     for root in ("ProgramW6432", "ProgramFiles", "ProgramFiles(x86)"):
         base = os.environ.get(root)
@@ -313,6 +325,7 @@ class AriPreview:
         self.voice_id = tk.StringVar()
         self.consent = tk.BooleanVar()
         self.local_enabled = tk.BooleanVar()
+        self.preview_only = tk.BooleanVar()
         self.offline = tk.BooleanVar(value=True)
         self.keep_log = tk.BooleanVar()
 
@@ -444,6 +457,8 @@ class AriPreview:
         self.voice_button = ttk.Button(row, text=self.tr("Read aloud", "सुनें"), command=self.speak, state="disabled")
         self.voice_button.pack(side="left")
         ttk.Button(row, text=self.tr("Stop", "रोकें"), command=self.stop).pack(side="left", padx=5)
+        ttk.Checkbutton(panel, text=self.tr("Dry run: preview only", "Dry run: सिर्फ़ preview"),
+                        variable=self.preview_only).pack(anchor="w", pady=(6, 0))
         self.status = ttk.Label(panel, text="")
         self.status.pack(anchor="w", pady=(5, 0))
         if not session:
@@ -468,6 +483,20 @@ class AriPreview:
             self.status.configure(text=self.tr("Message is too long.", "संदेश बहुत लंबा है।"))
             return
         self.entry.delete(0, "end")
+        if self.preview_only.get():
+            self.add(self.tr("You", "आप"), text)
+            plan = preview_action(text, self.session.offline)
+            if plan:
+                route = self.tr("Default browser", "डिफ़ॉल्ट ब्राउज़र") if plan["via"] == "Default browser" else plan["via"]
+                summary = self.tr(f"Would open {plan['name']} via {route}.",
+                                  f"{route} से {plan['name']} खुलेगा।")
+                if plan["url"]:
+                    summary += "\n" + plan["url"]
+                summary += "\n" + self.tr("Nothing was opened or sent.", "कुछ नहीं खोला या भेजा गया।")
+            else:
+                summary = self.tr("No supported action to preview.", "इस काम का preview उपलब्ध नहीं है।")
+            self.add("Ari", summary)
+            return
         action, web = local_action(text), browser_action(text)
         if self.session.offline and not action:
             self.add(self.tr("You", "आप"), text)
