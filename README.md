@@ -81,13 +81,3 @@ With Ollama for the LLM, Whisper for speech recognition, CosyVoice3 for speech s
 - Remote embeddings and the Telegram integration are off by default.
 - Only plugins you approve are loaded. Approved plugins run with the app's permissions and are not sandboxed, so approve only the ones you trust.
 
-## Documentation
-
-- [Documentation index](docs/README.md)
-- [User guide](docs/USAGE.md)
-- [Credentials](docs/CREDENTIALS.md)
-- [Contributing](docs/CONTRIBUTING.md)
-
-## License and credits
-
-This repository is based on the open-source Ari project. The original copyright and permission notice is preserved in [LICENSE](LICENSE). The original default character art is credited to [JAraTang](https://www.pixiv.net/users/78194943). Check the [DNFBitBitv2 font terms](https://df.nexon.com/data/font/dnfbitbitv2) before redistributing it.
