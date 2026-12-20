@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
     tags: ['ari-ota-v*']
-    paths: ['.github/workflows/ari-ota.yml', 'VoiceCommand/ari_preview.py', 'VoiceCommand/tests/test_ari_target.py']
+    paths: ['.github/workflows/ari-ota.yml', 'VoiceCommand/ari_preview.py', 'VoiceCommand/tests/test_ari_target.py', 'release/ari-windows-version.txt']
 permissions:
   contents: read
 concurrency:
@@ -13,24 +13,41 @@ jobs:
   build:
     runs-on: windows-2022
     timeout-minutes: 25
+    outputs:
+      release_tag: ${{ steps.package.outputs.release_tag }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
+          fetch-depth: 2
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
         with:
           python-version: '3.11.9'
           architecture: 'x64'
       - name: Test and package restricted Ari executable
+        id: package
         shell: pwsh
         run: |
           $version = '0.0.0'
+          $tag = ''
           if ($env:GITHUB_REF_TYPE -eq 'tag') {
             if ($env:GITHUB_REF_NAME -cnotmatch '^ari-ota-v((0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3}))$') {
               throw 'Expected an ari-ota-vMAJOR.MINOR.PATCH release tag'
             }
             $version = $Matches[1]
+            $tag = $env:GITHUB_REF_NAME
+          } elseif ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF -eq 'refs/heads/main') {
+            $changed = git diff --name-only HEAD^ HEAD -- release/ari-windows-version.txt
+            if ($LASTEXITCODE -ne 0) { throw 'Could not determine the reviewed release change' }
+            if ($changed -and (Test-Path release/ari-windows-version.txt)) {
+              $version = (Get-Content release/ari-windows-version.txt -Raw).Trim()
+              if ($version -cnotmatch '^(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})$') {
+                throw 'Ari release version must be MAJOR.MINOR.PATCH'
+              }
+              $tag = "ari-ota-v$version"
+            }
           }
+          "release_tag=$tag" >> $env:GITHUB_OUTPUT
           $env:PYTHONPATH = Join-Path $env:GITHUB_WORKSPACE 'VoiceCommand'
           python VoiceCommand/ari_intent.py --validate
           if ($LASTEXITCODE -ne 0) { throw 'Existing model validation failed' }
@@ -44,10 +61,11 @@ jobs:
             Copy-Item -LiteralPath (Join-Path $env:PYTHONPATH $name) -Destination $stage
           }
           "VERSION = '$version'" | Set-Content -Encoding ascii (Join-Path $stage 'ari_build_version.py')
+          Copy-Item -LiteralPath (Join-Path $env:GITHUB_WORKSPACE LICENSE) -Destination (Join-Path $stage 'LICENSE.txt')
           python -m pip install --only-binary=:all: PyInstaller==6.16.0
           if ($LASTEXITCODE -ne 0) { throw 'Build dependency install failed' }
           Push-Location $stage
-          python -m PyInstaller --noconfirm --clean --onefile --windowed --name Ari-Preview --add-data "ari_intent_model.json:." ari_preview.py
+          python -m PyInstaller --noconfirm --clean --onefile --windowed --name Ari-Preview --add-data "ari_intent_model.json:." --add-data "LICENSE.txt:." ari_preview.py
           if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
           $exe = Get-Item dist/Ari-Preview.exe
           if ($exe.Length -lt 2 -or $exe.Length -gt 67108864) { throw 'Unexpected OTA binary size' }
@@ -71,7 +89,7 @@ jobs:
           if-no-files-found: error
           retention-days: 5
   release:
-    if: github.ref_type == 'tag' && github.event.repository.private == true
+    if: needs.build.outputs.release_tag != '' && github.event.repository.private == true
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -85,11 +103,19 @@ jobs:
       - name: Publish immutable-by-policy tagged version
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.build.outputs.release_tag }}
         run: |
           set -euo pipefail
-          [[ "$GITHUB_REF_NAME" =~ ^ari-ota-v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$RELEASE_TAG" =~ ^ari-ota-v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            [[ "$RELEASE_TAG" == "$GITHUB_REF_NAME" ]]
+            target=(--verify-tag)
+          else
+            [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main ]]
+            target=(--target "$GITHUB_SHA")
+          fi
           cd ota-artifacts
           sha256sum -c SHA256SUMS.txt
-          gh release create "$GITHUB_REF_NAME" Ari-Preview.exe SHA256SUMS.txt LICENSE.txt ARI_PREVIEW_NOTICE.md \
-            --repo "$GITHUB_REPOSITORY" --verify-tag --title "Ari Windows ${GITHUB_REF_NAME#ari-ota-v}" \
+          gh release create "$RELEASE_TAG" Ari-Preview.exe SHA256SUMS.txt LICENSE.txt ARI_PREVIEW_NOTICE.md \
+            --repo "$GITHUB_REPOSITORY" "${target[@]}" --title "Ari Windows ${RELEASE_TAG#ari-ota-v}" \
             --notes "Unsigned Windows preview. No automatic execution or install."
