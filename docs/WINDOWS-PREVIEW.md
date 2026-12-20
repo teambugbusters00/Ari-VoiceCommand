@@ -27,3 +27,9 @@ The chat's Dry run toggle shows the name of a supported app or the precise brows
 ### Local screenshot inspection
 
 Open Ari, select an already-installed local Ollama vision model, type an optional question, and click **Inspect PNG locally**. Pick one PNG (up to 4 MiB), then review the explicit consent prompt. Ari connects only to `127.0.0.1:11434` without a proxy, sends no keys, and does not upload the image to Render. This feature does not capture the screen, save the chosen image or question to the activity log, or execute anything based on the reply. The model weights, Ollama and any hardware acceleration are not bundled. No large-model training ran for this preview.
+
+### Choose local or hosted text models
+
+- **Ollama (local):** Start Ollama, install a chat-capable model compatible with your PC, select this provider in Ari, then click **Installed models**. Pick a local model such as Gemma. No API key is required. Ari sends chat only to loopback, rejects cloud aliases, requires a listed local model, and disables Render, hosted voice, and web actions in this mode. Apps you open can use their own network. To block any cloud behavior by Ollama itself, configure Ollama with cloud features disabled.
+- **Hosted:** Select a provider such as Google Gemini, Hugging Face, or OpenRouter, then enter a supported chat model ID and that provider's API key or token. The provider must actually serve the selected model; merely being listed on Hugging Face does not guarantee inference. Ari does not purchase credits or download hosted weights.
+- **Commands only:** No model or provider key is needed for supported app launches. Local vision remains a separate feature with its own model choices.

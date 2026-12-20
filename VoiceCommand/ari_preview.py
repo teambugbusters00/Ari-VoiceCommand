@@ -21,13 +21,18 @@ from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 
+OLLAMA = "Ollama (local)"
+OLLAMA_URL = "http://127.0.0.1:11434/api"
+
 PROVIDERS = {
+    OLLAMA: ("ollama", OLLAMA_URL, ""),
     "OpenAI": ("openai", "https://api.openai.com/v1", "gpt-4o-mini"),
     "xAI (Grok)": ("xai", "https://api.x.ai/v1", "grok-4.6"),
     "Groq": ("groq", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile"),
     "Google Gemini": ("gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.5-flash"),
     "Z.AI (GLM)": ("zai", "https://api.z.ai/api/paas/v4", "glm-4.7"),
     "OpenRouter": ("openrouter", "https://openrouter.ai/api/v1", ""),
+    "Hugging Face": ("hf", "https://router.huggingface.co/v1", ""),
 }
 RELAY_HOST = re.compile(r"https://[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.onrender\.com(?:/v1)?/?")
 MAX_REPLY_BYTES = 2 * 1024 * 1024
@@ -55,7 +60,7 @@ class NoRedirect(HTTPRedirectHandler):
 def read_response(url, data, headers, maximum):
     # Explicit destination only; no proxies from environment and no redirects.
     opener = build_opener(ProxyHandler({}), NoRedirect())
-    request = Request(url, json.dumps(data).encode(), {"Content-Type": "application/json", **headers})
+    request = Request(url, None if data is None else json.dumps(data).encode(), {"Content-Type": "application/json", **headers})
     with opener.open(request, timeout=45) as response:
         body = response.read(maximum + 1)
     if len(body) > maximum:
@@ -63,13 +68,32 @@ def read_response(url, data, headers, maximum):
     return body
 
 
+def local_model_name(name):
+    return (isinstance(name, str) and bool(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_./:-]{0,159}", name))
+            and not re.search(r"(^|[-:/.])cloud($|[-:/.])", name, re.I)
+            and all(part not in (".", "..") for part in name.split("/")))
+
+
+def installed_ollama_models():
+    payload = json.loads(read_response(OLLAMA_URL + "/tags", None, {}, MAX_REPLY_BYTES))
+    return tuple(sorted({m["name"] for m in payload.get("models", [])
+        if isinstance(m, dict) and local_model_name(m.get("name"))
+        and isinstance(m.get("size"), int) and m["size"] > 0
+        and not (m.get("remote_model") or m.get("remote_host"))}))
+
+
 def validate(session: Session):
     if session.provider not in PROVIDERS or not session.model.strip():
         raise ValueError("Select a provider and enter a model ID. / प्रदाता और मॉडल आईडी भरें।")
+    if session.provider == OLLAMA:
+        if not local_model_name(session.model) or any((session.key, session.relay, session.token,
+                                                       session.eleven_key, session.voice_id)):
+            raise ValueError("Local Ollama needs an installed model and no cloud keys or relay.")
+        return
     if not re.fullmatch(r"[!-~]+", session.key):
         raise ValueError("Enter a valid provider API key. / वैध API key भरें।")
     if session.relay:
-        if PROVIDERS[session.provider][0] in {"openrouter", "xai"}:
+        if PROVIDERS[session.provider][0] in {"openrouter", "xai", "hf"}:
             raise ValueError("This provider connects directly only. / यह प्रदाता सीधे ही जुड़ता है।")
         if not RELAY_HOST.fullmatch(session.relay) or not re.fullmatch(r"[!-~]+", session.token):
             raise ValueError("Use an HTTPS onrender.com URL and relay token. / Render URL और token भरें।")
@@ -90,6 +114,12 @@ def make_chat_request(session: Session, history):
     lang = "Hindi (Devanagari)" if session.language == "हिन्दी" else "English"
     messages = [{"role": "system", "content": "Reply in " + lang + ". You are Ari, a desktop chat assistant. "
                  "You cannot access the user's files, screen, or computer controls. Do not claim otherwise."}]
+    if provider == "ollama":
+        return endpoint + "/chat", {
+            "model": session.model,
+            "messages": messages + history[-12:],
+            "stream": False, "options": {"num_predict": 600},
+        }, {}
     if provider == "xai":
         return endpoint + "/responses", {
             "model": session.model, "input": messages + history[-12:],
@@ -102,8 +132,12 @@ def make_chat_request(session: Session, history):
 
 def chat(session, history):
     url, data, headers = make_chat_request(session, history)
+    if session.provider == OLLAMA and session.model not in installed_ollama_models():
+        raise ValueError("The selected model is not installed locally")
     result = json.loads(read_response(url, data, headers, MAX_REPLY_BYTES))
-    if session.provider == "xAI (Grok)":
+    if session.provider == OLLAMA:
+        answer = result["message"]["content"]
+    elif session.provider == "xAI (Grok)":
         answer = "\n".join(part["text"] for item in result.get("output", [])
             if item.get("type") == "message" for part in item.get("content", [])
             if part.get("type") == "output_text" and isinstance(part.get("text"), str))
@@ -376,8 +410,14 @@ class AriPreview:
         selector = ttk.Combobox(box, textvariable=self.provider, values=tuple(PROVIDERS), state="readonly")
         selector.bind("<<ComboboxSelected>>", self.provider_changed)
         row("Provider / प्रदाता", selector, 3)
-        row("Model ID / मॉडल", ttk.Entry(box, textvariable=self.model), 4)
-        row("Provider API key", ttk.Entry(box, textvariable=self.key, show="*"), 5)
+        choices = ttk.Frame(box)
+        self.model_select = ttk.Combobox(choices, textvariable=self.model)
+        self.model_select.pack(side="left", fill="x", expand=True)
+        self.model_refresh = ttk.Button(choices, text="Installed models", command=self.refresh_local_models, state="disabled")
+        self.model_refresh.pack(side="left", padx=(6, 0))
+        row("Model ID / मॉडल", choices, 4)
+        self.key_entry = ttk.Entry(box, textvariable=self.key, show="*")
+        row("Provider API key", self.key_entry, 5)
         ttk.Checkbutton(box, text="Use trusted Render relay / Render relay इस्तेमाल करें",
                         variable=self.relay_on).grid(row=6, columnspan=2, sticky="w", pady=(7, 0))
         row("Render URL", ttk.Entry(box, textvariable=self.relay_url), 7)
@@ -396,7 +436,7 @@ class AriPreview:
         row("Character color / रंग", ttk.Combobox(box, textvariable=self.theme, values=("Classic", "Ocean", "Plum"), state="readonly"), 15)
         self.open_button = ttk.Button(box, text="Open Ari / Ari खोलें", command=self.open_chat)
         self.open_button.grid(row=19, columnspan=2, sticky="e", pady=(10, 0))
-        ttk.Checkbutton(box, text="Offline mode (local commands only) / ऑफ़लाइन मोड",
+        ttk.Checkbutton(box, text="Commands only (no model) / सिर्फ़ स्थानीय कमांड",
                         variable=self.offline).grid(row=16, columnspan=2, sticky="w")
         ttk.Checkbutton(box, text="Keep a local action history / गतिविधि इसी PC पर रखें",
                         variable=self.keep_log).grid(row=17, columnspan=2, sticky="w")
@@ -413,9 +453,46 @@ class AriPreview:
         self.setup.lift()
 
     def provider_changed(self, _event):
+        local = self.provider.get() == OLLAMA
         self.key.set("")
         self.model.set(PROVIDERS[self.provider.get()][2])
+        self.model_select.configure(values=())
+        self.key_entry.configure(state="disabled" if local else "normal")
+        self.model_refresh.configure(state="normal" if local else "disabled")
+        if local:
+            self.relay_on.set(False)
+            self.voice_on.set(False)
+            self.token.set("")
+            self.eleven_key.set("")
+            self.voice_id.set("")
+            self.offline.set(False)
         self.consent.set(False)
+
+    def refresh_local_models(self):
+        if self.provider.get() != OLLAMA:
+            return
+        self.model_refresh.configure(state="disabled")
+        result = []
+        def worker():
+            try:
+                result.append(installed_ollama_models())
+            except (OSError, ValueError, AttributeError, TypeError):
+                result.append(None)
+        def poll():
+            if not result:
+                self.setup.after(70, poll)
+                return
+            if self.provider.get() != OLLAMA:
+                return
+            self.model_refresh.configure(state="normal")
+            models = result[0]
+            self.model_select.configure(values=models or ())
+            if not models:
+                messagebox.showwarning("Ari", "No installed local models found. Start Ollama and install a model first.", parent=self.setup)
+            elif not self.model.get():
+                self.model.set(models[0])
+        threading.Thread(target=worker, daemon=True).start()
+        self.setup.after(70, poll)
 
     def tr(self, english, hindi):
         return hindi if self.session and self.session.language == "हिन्दी" else english
@@ -530,7 +607,7 @@ class AriPreview:
         self.entry.delete(0, "end")
         if self.preview_only.get():
             self.add(self.tr("You", "आप"), text)
-            plan = preview_action(text, self.session.offline)
+            plan = preview_action(text, self.session.offline or self.session.provider == OLLAMA)
             if plan:
                 route = self.tr("Default browser", "डिफ़ॉल्ट ब्राउज़र") if plan["via"] == "Default browser" else plan["via"]
                 summary = self.tr(f"Would open {plan['name']} via {route}.",
@@ -543,6 +620,10 @@ class AriPreview:
             self.add("Ari", summary)
             return
         action, web = local_action(text), browser_action(text)
+        if self.session.provider == OLLAMA and web:
+            self.add("Ari", self.tr("Web actions are off in local Ollama mode.",
+                                    "Local Ollama मोड में वेब actions बंद हैं।"))
+            return
         if self.session.offline and not action:
             self.add(self.tr("You", "आप"), text)
             suggestion = offline_hint(text) if not web and self.local_enabled.get() else None

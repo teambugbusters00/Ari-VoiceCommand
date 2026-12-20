@@ -193,3 +193,35 @@ class LocalVisionTests(unittest.TestCase):
             path.write_bytes(header + (65535).to_bytes(4, "big") + (65535).to_bytes(4, "big") + bytes(9))
             with self.assertRaises(ValueError):
                 read_screenshot(path)
+
+
+class OllamaTextTests(unittest.TestCase):
+    @patch("ari_preview.read_response")
+    def test_text_uses_loopback_without_api_keys(self, req):
+        from ari_preview import OLLAMA
+        req.side_effect = [b'{"models":[{"name":"gemma3:4b","size":100}]}',
+                           b'{"message":{"content":"Namaste"}}']
+        self.assertEqual(chat(Session("हिन्दी", OLLAMA, "gemma3:4b", ""), []), "Namaste")
+        self.assertEqual(req.call_args_list[0].args[:3],
+                         ("http://127.0.0.1:11434/api/tags", None, {}))
+        self.assertEqual(req.call_args.args[0], "http://127.0.0.1:11434/api/chat")
+        self.assertEqual(req.call_args.args[2], {})
+
+    def test_rejects_cloud_alias_and_relay_for_local_provider(self):
+        from ari_preview import OLLAMA
+        for s in (Session("English", OLLAMA, "gemma:cloud", ""),
+                  Session("English", OLLAMA, "gemma3:4b", "unexpected-key"),
+                  Session("English", OLLAMA, "gemma3:4b", "", "https://ari.onrender.com")):
+            with self.assertRaises(ValueError):
+                validate(s)
+
+    @patch("ari_preview.read_response", return_value=b'{"models":[{"name":"gemma3:4b","size":100},{"name":"not-local","size":0},{"name":"alias","size":1,"remote_host":"example.com"},{"name":"some:cloud","size":1}]}')
+    def test_installed_list_excludes_cloud_and_nonlocal_models(self, req):
+        from ari_preview import installed_ollama_models
+        self.assertEqual(installed_ollama_models(), ("gemma3:4b",))
+
+    def test_hugging_face_cloud_has_fixed_host_and_own_key(self):
+        url, body, headers = make_chat_request(Session("English", "Hugging Face", "google/gemma-3", "hf-test"), [])
+        self.assertEqual(url, "https://router.huggingface.co/v1/chat/completions")
+        self.assertEqual(headers["Authorization"], "Bearer hf-test")
+        self.assertNotIn("hf-test", str(body))
