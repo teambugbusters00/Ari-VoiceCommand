@@ -1,0 +1,7 @@
+# Ari preview: code and asset provenance
+
+- **Original Ari project:** [DO0OG / MAD_DOGGO](https://github.com/DO0OG/Ari-VoiceCommand). The repository's original [MIT LICENSE](../LICENSE), including its copyright and permission notice, stays intact. The MIT grant allows modification and distribution subject to retaining those notices where required. This preview is not an upstream release.
+- **Preview additions:** The separate setup/character interface, optional relay and preview build workflow are maintained in this fork. This distinction does not claim ownership of upstream Ari.
+- **Character and fonts:** The preview uses an original simple drawing and system fonts. It does not bundle the original character artwork, the DNF BitBit font, or any original audio recordings. Existing upstream files and their original credits remain in the repository separately.
+- **Packaging:** Windows bundles Python, Tcl/Tk and PyInstaller runtime components. Their terms and notices are separate from Ari's MIT notice; record the exact build versions and include the notices that apply to the distributed artifact. Do not call the package license-audited or signed until distribution contents are verified.
+- **Hosted services:** OpenAI, Groq, Gemini, Z.ai and ElevenLabs accounts, models and voices are not included with Ari. Provider terms and charges apply to the account the user chooses. Neither the Windows artifact nor Render should contain shared production API credentials.
