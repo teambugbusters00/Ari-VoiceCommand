@@ -5,6 +5,10 @@ on:
     branches: ['main']
     paths:
       - 'VoiceCommand/ari_preview.py'
+      - 'VoiceCommand/ari_profile.py'
+      - 'VoiceCommand/ari_providers.py'
+      - 'VoiceCommand/images/idle*.png'
+      - 'VoiceCommand/tests/test_ari_connection.py'
       - 'VoiceCommand/ari_intent.py'
       - 'VoiceCommand/ari_update.py'
       - 'VoiceCommand/ari_intent_model.json'
@@ -58,6 +62,8 @@ jobs:
           $env:PYTHONPATH = Join-Path $env:GITHUB_WORKSPACE "VoiceCommand"
           python -m unittest discover -s VoiceCommand/tests -p test_ari_preview.py -v
           if ($LASTEXITCODE -ne 0) { throw "Preview tests failed." }
+          python -m unittest discover -s VoiceCommand/tests -p test_ari_connection.py -v
+          if ($LASTEXITCODE -ne 0) { throw "Connection tests failed." }
 
       - name: Stage only the restricted desktop entry point
         id: stage
@@ -73,6 +79,12 @@ jobs:
           Copy-Item -LiteralPath (Join-Path $source 'ari_intent.py') -Destination $staging
           Copy-Item -LiteralPath (Join-Path $source 'ari_update.py') -Destination $staging
           Copy-Item -LiteralPath (Join-Path $source 'ari_intent_model.json') -Destination $staging
+          foreach ($name in @('ari_profile.py', 'ari_providers.py')) {
+            Copy-Item -LiteralPath (Join-Path $source $name) -Destination $staging
+          }
+          $images = Join-Path $staging 'images'
+          New-Item -ItemType Directory -Path $images | Out-Null
+          Get-ChildItem -Path (Join-Path $source 'images/idle*.png') | Copy-Item -Destination $images
           "path=$staging" >> $env:GITHUB_OUTPUT
 
       - name: Build unsigned Ari preview
@@ -81,7 +93,7 @@ jobs:
         run: |
           python -m pip install --disable-pip-version-check --only-binary=:all: --report build-deps.json PyInstaller==6.16.0
           if ($LASTEXITCODE -ne 0) { throw 'Dependency installation failed.' }
-          python -m PyInstaller --noconfirm --clean --onefile --windowed --name Ari-Preview --add-data "ari_intent_model.json:." ari_preview.py
+          python -m PyInstaller --noconfirm --clean --onefile --windowed --name Ari-Preview --add-data "ari_intent_model.json:." --add-data "images:images" ari_preview.py
           if ($LASTEXITCODE -ne 0) { throw 'Preview build failed.' }
           $exe = Get-Item dist/Ari-Preview.exe
           if ($exe.Length -lt 2) { throw 'Preview executable is empty.' }
@@ -91,6 +103,8 @@ jobs:
           } finally {
             $stream.Dispose()
           }
+          $smoke = Start-Process -FilePath $exe.FullName -ArgumentList '--packaged-smoke' -PassThru -Wait
+          if ($smoke.ExitCode -ne 0) { throw 'Packaged character smoke test failed' }
           Move-Item build-deps.json dist/
           Copy-Item -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'LICENSE') -Destination dist/LICENSE.txt
           $notice = Join-Path $env:GITHUB_WORKSPACE 'docs/ARI_PREVIEW_NOTICE.md'

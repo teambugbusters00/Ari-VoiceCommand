@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
     tags: ['ari-ota-v*']
-    paths: ['.github/workflows/ari-ota.yml', 'VoiceCommand/ari_preview.py', 'VoiceCommand/tests/test_ari_target.py', 'release/ari-windows-version.txt']
+    paths: ['.github/workflows/ari-ota.yml', 'VoiceCommand/ari_preview.py', 'VoiceCommand/ari_profile.py', 'VoiceCommand/ari_providers.py', 'VoiceCommand/images/idle*.png', 'VoiceCommand/tests/test_ari_connection.py', 'VoiceCommand/tests/test_ari_target.py', 'release/ari-windows-version.txt']
 permissions:
   contents: read
 concurrency:
@@ -51,21 +51,24 @@ jobs:
           $env:PYTHONPATH = Join-Path $env:GITHUB_WORKSPACE 'VoiceCommand'
           python VoiceCommand/ari_intent.py --validate
           if ($LASTEXITCODE -ne 0) { throw 'Existing model validation failed' }
-          foreach ($suite in @('test_ari_preview.py', 'test_ari_update.py', 'test_ari_target.py')) {
+          foreach ($suite in @('test_ari_preview.py', 'test_ari_update.py', 'test_ari_target.py', 'test_ari_connection.py')) {
             python -m unittest discover -s VoiceCommand/tests -p $suite -v
             if ($LASTEXITCODE -ne 0) { throw "Packaged preview suite failed: $suite" }
           }
           $stage = Join-Path $env:RUNNER_TEMP stg-ari-ota
           New-Item -ItemType Directory -Path $stage | Out-Null
-          foreach ($name in @('ari_preview.py','ari_intent.py','ari_intent_model.json','ari_update.py')) {
+          foreach ($name in @('ari_preview.py','ari_intent.py','ari_intent_model.json','ari_update.py','ari_profile.py','ari_providers.py')) {
             Copy-Item -LiteralPath (Join-Path $env:PYTHONPATH $name) -Destination $stage
           }
+          $images = Join-Path $stage 'images'
+          New-Item -ItemType Directory -Path $images | Out-Null
+          Get-ChildItem -Path (Join-Path $env:PYTHONPATH 'images/idle*.png') | Copy-Item -Destination $images
           "VERSION = '$version'" | Set-Content -Encoding ascii (Join-Path $stage 'ari_build_version.py')
           Copy-Item -LiteralPath (Join-Path $env:GITHUB_WORKSPACE LICENSE) -Destination (Join-Path $stage 'LICENSE.txt')
           python -m pip install --only-binary=:all: PyInstaller==6.16.0
           if ($LASTEXITCODE -ne 0) { throw 'Build dependency install failed' }
           Push-Location $stage
-          python -m PyInstaller --noconfirm --clean --onefile --windowed --name Ari-Preview --add-data "ari_intent_model.json:." --add-data "LICENSE.txt:." ari_preview.py
+          python -m PyInstaller --noconfirm --clean --onefile --windowed --name Ari-Preview --add-data "ari_intent_model.json:." --add-data "LICENSE.txt:." --add-data "images:images" ari_preview.py
           if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
           $exe = Get-Item dist/Ari-Preview.exe
           if ($exe.Length -lt 2 -or $exe.Length -gt 67108864) { throw 'Unexpected OTA binary size' }
@@ -75,6 +78,8 @@ jobs:
           } finally {
             $stream.Dispose()
           }
+          $smoke = Start-Process -FilePath $exe.FullName -ArgumentList '--packaged-smoke' -PassThru -Wait
+          if ($smoke.ExitCode -ne 0) { throw 'Packaged character smoke test failed' }
           $sha = (Get-FileHash -Algorithm SHA256 dist/Ari-Preview.exe).Hash.ToLowerInvariant()
           [IO.File]::WriteAllText((Join-Path $stage 'dist/SHA256SUMS.txt'), "$sha  Ari-Preview.exe`n", [Text.Encoding]::ASCII)
           Copy-Item -LiteralPath (Join-Path $env:GITHUB_WORKSPACE LICENSE) -Destination dist/LICENSE.txt
@@ -89,7 +94,7 @@ jobs:
           if-no-files-found: error
           retention-days: 5
   release:
-    if: needs.build.outputs.release_tag != '' && github.event.repository.private == true
+    if: needs.build.outputs.release_tag != '' && github.repository == 'teambugbusters00/Ari-VoiceCommand' && github.event_name == 'push'
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10

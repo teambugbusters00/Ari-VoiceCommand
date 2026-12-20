@@ -16,8 +16,12 @@ from urllib.request import HTTPRedirectHandler, Request, ProxyHandler, build_ope
 import wave
 import subprocess
 from ari_intent import offline_hint
+from ari_profile import ProfileStore
+from ari_providers import (detect_provider, gemini_request, gemini_text, model_catalog,
+                           normalize_gemini, provider_error, suggested_model)
 from ari_update import VERSION, check_latest, download_update
 import sqlite3
+import sys
 from contextlib import closing
 from datetime import datetime
 from pathlib import Path
@@ -30,7 +34,7 @@ PROVIDERS = {
     "OpenAI": ("openai", "https://api.openai.com/v1", "gpt-4o-mini"),
     "xAI (Grok)": ("xai", "https://api.x.ai/v1", "grok-4.6"),
     "Groq": ("groq", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile"),
-    "Google Gemini": ("gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.5-flash"),
+    "Google Gemini": ("gemini", "https://generativelanguage.googleapis.com/v1beta/openai", ""),
     "Z.AI (GLM)": ("zai", "https://api.z.ai/api/paas/v4", "glm-4.7"),
     "OpenRouter": ("openrouter", "https://openrouter.ai/api/v1", ""),
     "Hugging Face": ("hf", "https://router.huggingface.co/v1", ""),
@@ -91,7 +95,7 @@ def validate(session: Session):
                                                        session.eleven_key, session.voice_id)):
             raise ValueError("Local Ollama needs an installed model and no cloud keys or relay.")
         return
-    if not re.fullmatch(r"[!-~]+", session.key):
+    if not re.fullmatch(r"[!-~]{1,4096}", session.key):
         raise ValueError("Enter a valid provider API key. / वैध API key भरें।")
     if session.relay:
         if PROVIDERS[session.provider][0] in {"openrouter", "xai", "hf"}:
@@ -115,6 +119,8 @@ def make_chat_request(session: Session, history):
     lang = "Hindi (Devanagari)" if session.language == "हिन्दी" else "English"
     messages = [{"role": "system", "content": "Reply in " + lang + ". You are Ari, a desktop chat assistant. "
                  "You cannot access the user's files, screen, or computer controls. Do not claim otherwise."}]
+    if provider == "gemini" and not session.relay:
+        return gemini_request(session.model, session.key, lang, history)
     if provider == "ollama":
         return endpoint + "/chat", {
             "model": session.model,
@@ -138,6 +144,8 @@ def chat(session, history):
     result = json.loads(read_response(url, data, headers, MAX_REPLY_BYTES))
     if session.provider == OLLAMA:
         answer = result["message"]["content"]
+    elif session.provider == "Google Gemini" and not session.relay:
+        answer = gemini_text(result)
     elif session.provider == "xAI (Grok)":
         answer = "\n".join(part["text"] for item in result.get("output", [])
             if item.get("type") == "message" for part in item.get("content", [])
@@ -246,6 +254,38 @@ def read_screenshot(path):
     if not (1 <= w <= 4096 and 1 <= h <= 4096 and w * h <= 9_000_000):
         raise ValueError("Screenshot dimensions are too large")
     return image
+
+
+def read_photo(path):
+    with Path(path).open("rb") as source:
+        image = source.read(MAX_SCREENSHOT + 1)
+    if not 0 < len(image) <= MAX_SCREENSHOT:
+        raise ValueError("Choose a photo under 4 MiB")
+    if image.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png", image
+    if image.startswith(b"\xff\xd8\xff") and image.endswith(b"\xff\xd9"):
+        return "image/jpeg", image
+    if image.startswith(b"RIFF") and image[8:12] == b"WEBP":
+        return "image/webp", image
+    raise ValueError("Choose a PNG, JPEG or WebP photo")
+
+
+def describe_photo(session, photo, question):
+    if session.offline or session.relay or session.provider != "Google Gemini":
+        raise ValueError("Photo analysis uses Google Gemini directly only")
+    language = "Hindi" if session.language == "हिन्दी" else "English"
+    url, data, headers = gemini_request(session.model, session.key, language, [{
+        "role": "user", "content": question or "Identify and describe the objects visible in this image.",
+    }], photo)
+    answer = gemini_text(json.loads(read_response(url, data, headers, MAX_REPLY_BYTES))).strip()
+    if not answer:
+        raise ValueError("No description returned")
+    return answer[:4000]
+
+
+def character_paths(root=None):
+    base = (Path(root) if root else Path(__file__).resolve().parent) / "images"
+    return tuple(base / f"idle{n}.png" for n in range(1, 11))
 
 
 def inspect_with_local_vision(image, model, question, language):
@@ -441,86 +481,136 @@ class AriPreview:
         self.journal = ActivityJournal()
         self.report_day = None
         setup.title("Ari | Setup & Permissions")
-        setup.minsize(535, 545)
-        setup.protocol("WM_DELETE_WINDOW", self.exit)
-        box = ttk.Frame(setup, padding=20)
-        box.pack(fill="both", expand=True)
-        box.columnconfigure(1, weight=1)
-        ttk.Label(box, text="Ari  /  Setup & Permissions", font=("Segoe UI", 18, "bold")).grid(row=0, columnspan=2, sticky="w")
-        ttk.Label(box, text="Keys are held for this session only. Ari does not grant itself Windows permissions.\n"
-                  "Keys इस session के लिए हैं। Ari खुद Windows permissions नहीं लेता।",
-                  wraplength=500).grid(row=1, columnspan=2, sticky="w", pady=(7, 12))
+        setup.minsize(525, 330)
+        setup.protocol("WM_DELETE_WINDOW", self.close_settings)
+        self.profile_store = ProfileStore()
+        self.connecting = False
+        self.discovered = None
         self.language = tk.StringVar(value="English")
-        self.theme = tk.StringVar(value="Classic")
-        self.provider = tk.StringVar(value="OpenAI")
-        self.model = tk.StringVar(value=PROVIDERS["OpenAI"][2])
+        self.provider = tk.StringVar(value="Auto-detect")
+        self.model = tk.StringVar()
         self.key = tk.StringVar()
+        self.remember = tk.BooleanVar(value=True)
         self.relay_on = tk.BooleanVar()
         self.relay_url = tk.StringVar(value="https://ari-voicecommand.onrender.com")
         self.token = tk.StringVar()
         self.voice_on = tk.BooleanVar()
         self.eleven_key = tk.StringVar()
         self.voice_id = tk.StringVar()
-        self.consent = tk.BooleanVar()
         self.local_enabled = tk.BooleanVar()
         self.quick_open = tk.BooleanVar()
         self.preview_only = tk.BooleanVar()
         self.vision_model = tk.StringVar(value=LOCAL_VISION_MODELS[0])
-        self.offline = tk.BooleanVar(value=True)
         self.keep_log = tk.BooleanVar()
 
-        def row(label, widget, index):
-            ttk.Label(box, text=label).grid(row=index, column=0, sticky="w", pady=5, padx=(0, 12))
-            widget.grid(row=index, column=1, sticky="ew", pady=5)
+        box = ttk.Frame(setup, padding=20)
+        box.pack(fill="both", expand=True)
+        box.columnconfigure(1, weight=1)
+        ttk.Label(box, text="Connect Ari", font=("Segoe UI", 20, "bold")).grid(row=0, columnspan=2, sticky="w")
+        ttk.Label(box, text="Paste a provider API key and connect. Ari gets model IDs from that provider. "
+                  "For Google, use a Gemini API key from Google AI Studio.",
+                  wraplength=465).grid(row=1, columnspan=2, sticky="w", pady=(5, 10))
 
-        row("Language / भाषा", ttk.Combobox(box, textvariable=self.language, values=("English", "हिन्दी"), state="readonly"), 2)
-        selector = ttk.Combobox(box, textvariable=self.provider, values=tuple(PROVIDERS), state="readonly")
+        def row(label, widget, index, parent=box):
+            ttk.Label(parent, text=label).grid(row=index, column=0, sticky="w", padx=(0, 12), pady=4)
+            widget.grid(row=index, column=1, sticky="ew", pady=4)
+
+        selector = ttk.Combobox(box, textvariable=self.provider,
+                                values=("Auto-detect", *PROVIDERS), state="readonly")
         selector.bind("<<ComboboxSelected>>", self.provider_changed)
-        row("Provider / प्रदाता", selector, 3)
+        row("Provider", selector, 2)
+        self.key_entry = ttk.Entry(box, textvariable=self.key, show="*")
+        row("API key", self.key_entry, 3)
         choices = ttk.Frame(box)
         self.model_select = ttk.Combobox(choices, textvariable=self.model)
-        self.model_select.pack(side="left", fill="x", expand=True)
-        self.model_refresh = ttk.Button(choices, text="Installed models", command=self.refresh_local_models, state="disabled")
-        self.model_refresh.pack(side="left", padx=(6, 0))
-        row("Model ID / मॉडल", choices, 4)
-        self.key_entry = ttk.Entry(box, textvariable=self.key, show="*")
-        row("Provider API key", self.key_entry, 5)
-        ttk.Checkbutton(box, text="Use trusted Render relay / Render relay इस्तेमाल करें",
-                        variable=self.relay_on).grid(row=6, columnspan=2, sticky="w", pady=(7, 0))
-        row("Render URL", ttk.Entry(box, textvariable=self.relay_url), 7)
-        row("Relay access token", ttk.Entry(box, textvariable=self.token, show="*"), 8)
-        ttk.Checkbutton(box, text="Enable ElevenLabs read aloud / जवाब सुनें",
-                        variable=self.voice_on).grid(row=9, columnspan=2, sticky="w", pady=(7, 0))
-        row("ElevenLabs API key", ttk.Entry(box, textvariable=self.eleven_key, show="*"), 10)
-        row("Authorized voice ID", ttk.Entry(box, textvariable=self.voice_id), 11)
-        ttk.Label(box, text="Without relay, prompts go straight to your provider. A relay sees your key and prompts. "
-                  "ElevenLabs receives reply text only when you click Read aloud. Use a voice you have permission to use.",
-                  wraplength=495).grid(row=12, columnspan=2, sticky="w", pady=8)
-        ttk.Checkbutton(box, text="I allow these connections / मुझे इन connections की अनुमति है",
-                        variable=self.consent).grid(row=13, columnspan=2, sticky="w")
-        ttk.Checkbutton(box, text="Allow apps and browser actions / स्थानीय ऐप और ब्राउज़र की अनुमति",
-                        variable=self.local_enabled).grid(row=14, columnspan=2, sticky="w", pady=(5, 0))
-        row("Character color / रंग", ttk.Combobox(box, textvariable=self.theme, values=("Classic", "Ocean", "Plum"), state="readonly"), 15)
-        self.open_button = ttk.Button(box, text="Open Ari / Ari खोलें", command=self.open_chat)
-        self.open_button.grid(row=19, columnspan=2, sticky="e", pady=(10, 0))
-        ttk.Checkbutton(box, text="Commands only (no model) / सिर्फ़ स्थानीय कमांड",
-                        variable=self.offline).grid(row=16, columnspan=2, sticky="w")
-        ttk.Checkbutton(box, text="Keep a local action history / गतिविधि इसी PC पर रखें",
-                        variable=self.keep_log).grid(row=17, columnspan=2, sticky="w")
-        ttk.Button(box, text="Today's activity / आज की गतिविधि", command=self.show_report).grid(row=18, column=0, sticky="w")
-        ttk.Button(box, text="Clear all history / गतिविधि मिटाएँ", command=self.clear_report).grid(row=18, column=1, sticky="w")
-        ttk.Checkbutton(box, text="Quick open: apps + known websites (this session; websites go online)",
-                        variable=self.quick_open).grid(row=20, columnspan=2, sticky="w", pady=(5, 0))
-        ttk.Button(box, text=f"Check for update ({VERSION})", command=self.find_update).grid(row=21, columnspan=2, sticky="w", pady=(5, 0))
+        self.model_select.pack(side="left", expand=True, fill="x")
+        ttk.Button(choices, text="Find models", command=lambda: self.discover_models(False)).pack(side="left", padx=(6, 0))
+        row("Model", choices, 4)
+        ttk.Checkbutton(box, text="Remember connection on this Windows account",
+                        variable=self.remember).grid(row=5, columnspan=2, sticky="w")
+        self.connection_note = ttk.Label(box, wraplength=465, text="Keys go only to the selected provider by default.")
+        self.connection_note.grid(row=6, columnspan=2, sticky="w", pady=(6, 6))
+        actions = ttk.Frame(box)
+        actions.grid(row=7, columnspan=2, sticky="ew", pady=(6, 0))
+        self.open_button = ttk.Button(actions, text="Connect", command=self.open_chat)
+        self.open_button.pack(side="left")
+        ttk.Button(actions, text="Use without a key", command=self.open_offline).pack(side="left", padx=5)
+        ttk.Button(actions, text="Advanced", command=self.toggle_advanced).pack(side="right")
+
+        advanced = self.advanced = ttk.Frame(box, padding=(0, 10))
+        advanced.grid(row=8, columnspan=2, sticky="ew")
+        advanced.columnconfigure(1, weight=1)
+        row("Language / भाषा", ttk.Combobox(advanced, textvariable=self.language, values=("English", "हिन्दी"), state="readonly"), 0, advanced)
+        ttk.Checkbutton(advanced, text="Use Render relay (it receives your key and prompts)",
+                        variable=self.relay_on).grid(row=1, columnspan=2, sticky="w")
+        row("Render URL", ttk.Entry(advanced, textvariable=self.relay_url), 2, advanced)
+        row("Relay token", ttk.Entry(advanced, textvariable=self.token, show="*"), 3, advanced)
+        ttk.Checkbutton(advanced, text="Enable ElevenLabs read aloud",
+                        variable=self.voice_on).grid(row=4, columnspan=2, sticky="w")
+        row("ElevenLabs API key", ttk.Entry(advanced, textvariable=self.eleven_key, show="*"), 5, advanced)
+        row("Authorized voice ID", ttk.Entry(advanced, textvariable=self.voice_id), 6, advanced)
+        ttk.Checkbutton(advanced, text="Allow local apps and browser actions",
+                        variable=self.local_enabled).grid(row=7, columnspan=2, sticky="w")
+        ttk.Checkbutton(advanced, text="Quick open: known apps and homepages (this session)",
+                        variable=self.quick_open).grid(row=8, columnspan=2, sticky="w")
+        ttk.Checkbutton(advanced, text="Keep local action history",
+                        variable=self.keep_log).grid(row=9, columnspan=2, sticky="w")
+        tools = ttk.Frame(advanced)
+        tools.grid(row=10, columnspan=2, sticky="w")
+        ttk.Button(tools, text="Activity", command=self.show_report).pack(side="left")
+        ttk.Button(tools, text="Clear activity", command=self.clear_report).pack(side="left")
+        ttk.Button(tools, text="Forget connection", command=self.forget_connection).pack(side="left")
+        ttk.Button(tools, text=f"Update ({VERSION})", command=self.find_update).pack(side="left")
+        advanced.grid_remove()
+
         self.setup.after(60_000, self.check_evening)
-        for variable in (self.provider, self.model, self.key, self.relay_on, self.relay_url,
-                         self.token, self.voice_on, self.eleven_key, self.voice_id):
-            variable.trace_add("write", lambda *_: self.consent.set(False))
-        setup.update_idletasks()
-        setup.geometry("+30+65")
-        self.create_chat_window()
-        self.chat_window.geometry(f"+{max(55, min(590, setup.winfo_screenwidth() - 650))}+85")
+        self.setup.geometry("+30+65")
+        try:
+            saved = self.profile_store.load()
+            if saved:
+                session = Session(saved["language"], saved["provider"], saved["model"], saved["key"])
+                validate(session)
+                self.provider.set(session.provider)
+                self.language.set(session.language)
+                self.model.set(session.model)
+                self.key.set(session.key)
+                self.key_entry.configure(state="disabled" if session.provider == OLLAMA else "normal")
+                self.activate_chat(session)
+        except (OSError, ValueError, TypeError):
+            self.connection_note.configure(text="Saved connection could not be opened. Enter the key again to reconnect.")
+
+    def toggle_advanced(self):
+        if self.advanced.winfo_manager():
+            self.advanced.grid_remove()
+        else:
+            self.advanced.grid()
+
+    def show_settings(self):
+        self.setup.deiconify()
         self.setup.lift()
+        self.key_entry.focus_set()
+
+    def close_settings(self):
+        if self.chat_window:
+            self.setup.withdraw()
+        else:
+            self.exit()
+
+    def forget_connection(self):
+        if self.connecting or self.pending:
+            return
+        try:
+            self.profile_store.forget()
+        except OSError:
+            self.connection_note.configure(text="Could not remove the saved profile.")
+            return
+        if self.chat_window:
+            self.close_chat()
+        self.key.set("")
+        self.model.set("")
+        self.discovered = None
+        self.model_select.configure(values=())
+        self.connection_note.configure(text="Saved connection removed. Enter a key to reconnect.")
 
     def find_update(self):
         if getattr(self, "update_busy", False):
@@ -566,83 +656,131 @@ class AriPreview:
             background(lambda: download_update(record, destination), saved)
         background(check_latest, checked)
 
-    def provider_changed(self, _event):
-        local = self.provider.get() == OLLAMA
+    def provider_changed(self, _event=None):
         self.key.set("")
-        self.model.set(PROVIDERS[self.provider.get()][2])
+        self.model.set("")
+        self.discovered = None
         self.model_select.configure(values=())
-        self.key_entry.configure(state="disabled" if local else "normal")
-        self.model_refresh.configure(state="normal" if local else "disabled")
-        if local:
-            self.relay_on.set(False)
-            self.voice_on.set(False)
-            self.token.set("")
-            self.eleven_key.set("")
-            self.voice_id.set("")
-            self.offline.set(False)
-        self.consent.set(False)
+        self.key_entry.configure(state="disabled" if self.provider.get() == OLLAMA else "normal")
 
-    def refresh_local_models(self):
-        if self.provider.get() != OLLAMA:
+    def discover_models(self, connect):
+        if self.connecting or self.pending:
             return
-        self.model_refresh.configure(state="disabled")
+        provider, key = self.provider.get(), self.key.get().strip()
+        if provider == "Auto-detect":
+            provider = detect_provider(key)
+            if not provider:
+                self.connection_note.configure(text="Key type not recognized. Select its provider first. No key was sent.")
+                return
+        if provider != OLLAMA and not re.fullmatch(r"[!-~]{1,4096}", key):
+            self.connection_note.configure(text="Paste your provider API key first.")
+            return
+        model = self.model.get().strip()
+        if model and provider == "Google Gemini":
+            try:
+                model = normalize_gemini(model)
+            except ValueError as error:
+                self.connection_note.configure(text=str(error))
+                return
+        cache = (provider, key)
+        if connect and self.discovered and self.discovered[0] == cache and model in self.discovered[1]:
+            self.prepare_connection(provider, key, model)
+            return
+
+        self.connecting = True
+        self.open_button.configure(state="disabled")
+        self.connection_note.configure(text=f"Checking models directly with {provider}…")
         result = []
+
         def worker():
             try:
-                result.append(installed_ollama_models())
-            except (OSError, ValueError, AttributeError, TypeError):
-                result.append(None)
+                models = (installed_ollama_models() if provider == OLLAMA else
+                          model_catalog(provider, PROVIDERS[provider][1], key, read_response))
+                result.append((models, None))
+            except Exception as error:
+                result.append(((), provider_error(error)))
+
         def poll():
             if not result:
-                self.setup.after(70, poll)
+                self.setup.after(75, poll)
                 return
-            if self.provider.get() != OLLAMA:
+            self.connecting = False
+            self.open_button.configure(state="normal")
+            if self.key.get().strip() != key or self.provider.get() not in (provider, "Auto-detect"):
+                self.connection_note.configure(text="Settings changed. Connect again.")
                 return
-            self.model_refresh.configure(state="normal")
-            models = result[0]
-            self.model_select.configure(values=models or ())
-            if not models:
-                messagebox.showwarning("Ari", "No installed local models found. Start Ollama and install a model first.", parent=self.setup)
-            elif not self.model.get():
-                self.model.set(models[0])
+            models, error = result[0]
+            if error or not models:
+                self.connection_note.configure(text=error or "No models found for this account. Check provider access.")
+                return
+            self.provider.set(provider)
+            self.model_select.configure(values=models)
+            self.discovered = (cache, models)
+            typed = self.model.get().strip()
+            if typed and provider == "Google Gemini":
+                try:
+                    typed = normalize_gemini(typed)
+                except ValueError:
+                    typed = ""
+            if typed and typed not in models:
+                self.model.set("")
+                self.connection_note.configure(text="That model ID wasn't returned for this key. Choose one from the list.")
+                return
+            selected = typed or suggested_model(models, PROVIDERS[provider][2], provider)
+            if not selected and len(models) == 1:
+                selected = models[0]
+            self.model.set(selected)
+            self.connection_note.configure(text=f"{len(models)} models found. Choose a model and connect.")
+            if connect and selected:
+                self.prepare_connection(provider, key, selected)
+
         threading.Thread(target=worker, daemon=True).start()
-        self.setup.after(70, poll)
+        self.setup.after(75, poll)
 
     def tr(self, english, hindi):
         return hindi if self.session and self.session.language == "हिन्दी" else english
 
     def open_chat(self):
-        if self.pending:
+        self.discover_models(True)
+
+    def open_offline(self):
+        if not self.pending and not self.connecting:
+            self.activate_chat(Session(self.language.get(), "", "", "", offline=True))
+
+    def prepare_connection(self, provider, key, model):
+        relay = self.relay_url.get().strip() if self.relay_on.get() else ""
+        if self.relay_on.get() and not RELAY_HOST.fullmatch(relay):
+            self.connection_note.configure(text="Enter an HTTPS onrender.com relay URL or turn off the relay.")
             return
-        if self.offline.get():
-            session = Session(self.language.get(), "", "", "", offline=True)
-        else:
-            if not self.consent.get():
-                messagebox.showwarning("Ari", "Review and allow the connections first. / पहले अनुमति दें।", parent=self.setup)
+        session = Session(self.language.get(), provider, model, key, relay,
+                          self.token.get().strip() if relay else "",
+                          self.eleven_key.get().strip() if self.voice_on.get() else "",
+                          self.voice_id.get().strip() if self.voice_on.get() else "")
+        if self.voice_on.get() and not (session.eleven_key and session.voice_id):
+            self.connection_note.configure(text="Enter both ElevenLabs fields or turn off read aloud.")
+            return
+        try:
+            validate(session)
+            if self.remember.get():
+                self.profile_store.save({"language": session.language, "provider": provider, "model": model, "key": key})
+            else:
+                self.profile_store.forget()
+        except ValueError as error:
+            self.connection_note.configure(text=str(error))
+            return
+        except OSError:
+            if not messagebox.askyesno("Ari", "Secure storage is unavailable. Connect for this session only?", parent=self.setup):
                 return
-            if self.relay_on.get() and not self.relay_url.get().strip():
-                messagebox.showwarning("Ari", "Enter the Render URL. / Render URL भरें।", parent=self.setup)
-                return
-            if self.voice_on.get() and not self.eleven_key.get().strip():
-                messagebox.showwarning("Ari", "Enter your ElevenLabs key and voice ID.", parent=self.setup)
-                return
-            session = Session(self.language.get(), self.provider.get(), self.model.get().strip(), self.key.get().strip(),
-                              self.relay_url.get().strip() if self.relay_on.get() else "",
-                              self.token.get().strip() if self.relay_on.get() else "",
-                              self.eleven_key.get().strip() if self.voice_on.get() else "",
-                              self.voice_id.get().strip() if self.voice_on.get() else "")
-            try:
-                validate(session)
-            except ValueError as error:
-                messagebox.showwarning("Ari", str(error), parent=self.setup)
-                return
+        self.activate_chat(session)
+
+    def activate_chat(self, session):
         if self.chat_window:
             self.chat_window.destroy()
         self.session = session
         self.history = []
         self.last_reply = ""
-        self.open_button.configure(text="Restart chat with settings / नई सेटिंग लागू करें")
         self.create_chat_window()
+        self.setup.withdraw()
         self.check_evening(reschedule=False)
 
     def create_chat_window(self):
@@ -653,20 +791,8 @@ class AriPreview:
         window.protocol("WM_DELETE_WINDOW", self.close_chat)
         panel = ttk.Frame(window, padding=16)
         panel.pack(fill="both", expand=True)
-        palette = {"Classic": ("#f7f3ec", "#daebe7", "#49766d"),
-                   "Ocean": ("#eef6ff", "#c8dcf6", "#496e9a"),
-                   "Plum": ("#f7eff7", "#ecd5ef", "#764f7a")}
-        backdrop, circle, coat = palette[self.theme.get()]
-        art = tk.Canvas(panel, width=150, height=136, bg=backdrop, highlightthickness=0)
-        art.pack(anchor="w")
-        art.create_oval(27, 12, 119, 104, fill=circle, outline="")
-        art.create_arc(23, 65, 124, 149, start=0, extent=180, fill=coat, outline="")
-        art.create_oval(44, 27, 102, 86, fill="#3d5559", outline="")
-        art.create_oval(54, 36, 92, 76, fill="#e8ba96", outline="")
-        art.create_oval(63, 51, 67, 55, fill="#263536", outline="")
-        art.create_oval(80, 51, 84, 55, fill="#263536", outline="")
-        art.create_arc(67, 54, 80, 66, start=190, extent=165, style="arc", outline="#804e46", width=2)
-        art.create_text(74, 119, text="A R I", fill="#34504b", font=("Segoe UI", 11, "bold"))
+        self.show_character(panel)
+        ttk.Button(panel, text="Settings", command=self.show_settings).pack(anchor="e")
         backend = (("Render → " if session.relay else "") + session.provider + " · " + session.model
                    if session else "Complete Setup & Permissions / पहले सेटअप पूरा करें")
         if session and session.offline:
@@ -691,6 +817,8 @@ class AriPreview:
                         variable=self.preview_only).pack(anchor="w", pady=(6, 0))
         vision_row = ttk.Frame(panel)
         vision_row.pack(fill="x", pady=(6, 0))
+        if session and session.provider == "Google Gemini" and not session.relay:
+            ttk.Button(vision_row, text="Describe photo with Gemini", command=self.inspect_photo).pack(side="left", padx=(0, 8))
         ttk.Combobox(vision_row, textvariable=self.vision_model, values=LOCAL_VISION_MODELS,
                      state="readonly", width=16).pack(side="left")
         ttk.Button(vision_row, text=self.tr("Inspect PNG locally", "PNG अपने PC पर देखें"),
@@ -702,6 +830,39 @@ class AriPreview:
         if not session:
             self.entry.configure(state="disabled")
             self.send_button.configure(state="disabled")
+
+    def show_character(self, panel):
+        label = ttk.Label(panel)
+        label.pack(anchor="w")
+        try:
+            frames = tuple(tk.PhotoImage(master=panel, file=str(path)) for path in character_paths())
+        except tk.TclError:
+            label.configure(text="Ari")
+            return
+        def animate(i=0):
+            label.configure(image=frames[i])
+            label.after(110, animate, (i + 1) % len(frames))
+        animate()
+
+    def inspect_photo(self):
+        if not self.session or self.pending:
+            return
+        session = self.session
+        if session.provider != "Google Gemini" or session.relay:
+            return
+        question = self.entry.get().strip()
+        if len(question) > 500:
+            self.status.configure(text="Keep the photo question under 500 characters.")
+            return
+        path = filedialog.askopenfilename(parent=self.chat_window, title="Choose a photo",
+            filetypes=[("Images", "*.png *.jpg *.jpeg *.webp")])
+        if not path or not messagebox.askyesno("Ari", "Send only this selected photo and question "
+                "directly to Google Gemini for analysis? Ari will not send the rest of your screen.",
+                parent=self.chat_window):
+            return
+        self.entry.delete(0, "end")
+        self.run_async(lambda: describe_photo(session, read_photo(path), question),
+                       lambda answer: self.add("Ari", answer) if answer else None)
 
     def add(self, who, text):
         self.transcript.configure(state="normal")
@@ -958,13 +1119,13 @@ class AriPreview:
         self.voice_button.configure(state="disabled")
         self.status.configure(text=self.tr("Working…", "काम हो रहा है…"))
         result = []
+        session = self.session
 
         def worker():
             try:
-                result.append(task())
-            except Exception:
-                # Provider error bodies and secret-bearing requests never appear in UI/logs.
-                result.append(None)
+                result.append((task(), None))
+            except Exception as error:
+                result.append((None, provider_error(error, bool(session.relay))))
 
         def poll():
             if not result:
@@ -975,11 +1136,10 @@ class AriPreview:
             self.open_button.configure(state="normal")
             if not self.chat_window:
                 return
-            self.status.configure(text="" if result[0] is not None else self.tr(
-                "Request failed. Check your settings and provider access.",
-                "अनुरोध विफल रहा। सेटिंग और प्रदाता का access जाँचें।"))
-            if not self.ignore_reply:
-                on_done(result[0])
+            answer, error = result[0]
+            self.status.configure(text="" if self.ignore_reply else (error or ""))
+            if not self.ignore_reply and not error:
+                on_done(answer)
             self.ignore_reply = False
             self.send_button.configure(state="normal")
             if self.session.eleven_key and self.last_reply:
@@ -1001,7 +1161,7 @@ class AriPreview:
         self.session = None
         self.history = []
         self.last_reply = ""
-        self.open_button.configure(text="Open Ari / Ari खोलें")
+        self.show_settings()
 
     def exit(self):
         self.interrupt_speech()
@@ -1011,9 +1171,17 @@ class AriPreview:
 
 def main():
     setup = tk.Tk()
+    if sys.argv[1:] == ["--packaged-smoke"]:
+        try:
+            setup.withdraw()
+            frames = [tk.PhotoImage(master=setup, file=str(path)) for path in character_paths()]
+            return 0 if len(frames) == 10 and all(f.width() == 200 and f.height() == 200 for f in frames) else 2
+        finally:
+            setup.destroy()
     AriPreview(setup)
     setup.mainloop()
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
