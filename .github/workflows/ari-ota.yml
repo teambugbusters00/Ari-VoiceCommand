@@ -1,0 +1,84 @@
+name: Ari OTA Windows
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    tags: ['ari-ota-v*']
+    paths: ['.github/workflows/ari-ota.yml']
+permissions:
+  contents: read
+concurrency:
+  group: ari-ota-${{ github.ref }}
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.11.9'
+          architecture: 'x64'
+      - name: Test and package restricted Ari executable
+        shell: pwsh
+        run: |
+          $version = '0.0.0'
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            if ($env:GITHUB_REF_NAME -cnotmatch '^ari-ota-v((0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3}))$') {
+              throw 'Expected an ari-ota-vMAJOR.MINOR.PATCH release tag'
+            }
+            $version = $Matches[1]
+          }
+          $env:PYTHONPATH = Join-Path $env:GITHUB_WORKSPACE 'VoiceCommand'
+          python -m unittest discover -s VoiceCommand/tests -v
+          if ($LASTEXITCODE -ne 0) { throw 'Unit tests failed' }
+          $stage = Join-Path $env:RUNNER_TEMP stg-ari-ota
+          New-Item -ItemType Directory -Path $stage | Out-Null
+          foreach ($name in @('ari_preview.py','ari_intent.py','ari_intent_model.json','ari_update.py')) {
+            Copy-Item -LiteralPath (Join-Path $env:PYTHONPATH $name) -Destination $stage
+          }
+          "VERSION = '$version'" | Set-Content -Encoding ascii (Join-Path $stage 'ari_build_version.py')
+          python -m pip install --only-binary=:all: PyInstaller==6.16.0
+          if ($LASTEXITCODE -ne 0) { throw 'Build dependency install failed' }
+          Push-Location $stage
+          python -m PyInstaller --noconfirm --clean --onefile --windowed --name Ari-Preview --add-data "ari_intent_model.json:." ari_preview.py
+          if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
+          if ((Get-Item dist/Ari-Preview.exe).Length -gt 67108864) { throw 'Binary exceeds OTA size limit' }
+          $sha = (Get-FileHash -Algorithm SHA256 dist/Ari-Preview.exe).Hash.ToLowerInvariant()
+          "$sha  Ari-Preview.exe" | Set-Content -Encoding ascii dist/SHA256SUMS.txt
+          Copy-Item -LiteralPath (Join-Path $env:GITHUB_WORKSPACE LICENSE) -Destination dist/LICENSE.txt
+          Copy-Item -LiteralPath (Join-Path $env:GITHUB_WORKSPACE docs/ARI_PREVIEW_NOTICE.md) -Destination dist/
+          $dest = Join-Path $env:GITHUB_WORKSPACE ota-artifacts
+          Copy-Item -Path dist -Destination $dest -Recurse
+          Pop-Location
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
+        with:
+          name: ari-ota-windows
+          path: ota-artifacts/
+          if-no-files-found: error
+          retention-days: 5
+  release:
+    if: github.ref_type == 'tag' && github.event.repository.private == true
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ari-ota-windows
+          path: ota-artifacts
+      - name: Publish immutable-by-policy tagged version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF_NAME" =~ ^ari-ota-v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          cd ota-artifacts
+          sha256sum -c SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" Ari-Preview.exe SHA256SUMS.txt LICENSE.txt ARI_PREVIEW_NOTICE.md \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title "Ari Windows ${GITHUB_REF_NAME#ari-ota-v}" \
+            --notes "Unsigned Windows preview. No automatic execution or install."

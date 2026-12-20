@@ -1,0 +1,7 @@
+# Ari Windows downloads
+
+A branch push affecting the OTA workflow builds a test EXE and uploads an Actions artifact without publishing it. An owner-reviewed `ari-ota-vMAJOR.MINOR.PATCH` tag on a reviewed main commit builds and publishes the Windows EXE to this GitHub repo's releases, only when the repo is private. Do not reuse or replace an already released tag.
+
+Render `GET /v1/updates/windows` returns version, bytes, SHA-256 and one fixed download path. `GET /download` serves only the official binary through a short-lived GitHub storage redirect or, if GitHub returns the binary directly, a size- and checksum-verified temporary file. Render requires a fine-grained GitHub token with read-only Contents access restricted to Ari, stored as the secret `ARI_OTA_GITHUB_READ_TOKEN`. Never put that token in source, the workflow, a build artifact, or the EXE. The GitHub integration may also need access to the private source repository for deployment. Without the download token the routes fail closed.
+
+In Ari, **Check for update** asks before making an internet request. If a newer release exists the user chooses where to save the EXE. Size and checksum are verified before replacing the selected local file. A checksum protects against a mismatched or corrupted download; it is not publisher code signing. Ari never executes or silently replaces itself with an unsigned release. An unattended installer requires a separate signed and tested release process.

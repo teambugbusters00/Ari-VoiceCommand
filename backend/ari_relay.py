@@ -9,6 +9,7 @@ from time import monotonic
 import httpx
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
+from ari_updates import router as updates_router
 
 PROVIDERS = {
     "openai": "https://api.openai.com/v1/chat/completions",
@@ -19,6 +20,7 @@ PROVIDERS = {
 MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}", re.ASCII)
 app = FastAPI(debug=False, docs_url=None, redoc_url=None, openapi_url=None)
 _calls = deque()
+app.include_router(updates_router)
 
 
 @app.middleware("http")

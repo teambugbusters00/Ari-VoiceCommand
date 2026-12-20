@@ -6,6 +6,7 @@ on:
     paths:
       - 'VoiceCommand/ari_preview.py'
       - 'VoiceCommand/ari_intent.py'
+      - 'VoiceCommand/ari_update.py'
       - 'VoiceCommand/ari_intent_model.json'
       - 'VoiceCommand/tests/test_ari_preview.py'
       - '.github/workflows/windows-preview.yml'
@@ -70,6 +71,7 @@ jobs:
           New-Item -ItemType Directory -Path $staging | Out-Null
           Copy-Item -LiteralPath (Join-Path $source 'ari_preview.py') -Destination $staging
           Copy-Item -LiteralPath (Join-Path $source 'ari_intent.py') -Destination $staging
+          Copy-Item -LiteralPath (Join-Path $source 'ari_update.py') -Destination $staging
           Copy-Item -LiteralPath (Join-Path $source 'ari_intent_model.json') -Destination $staging
           "path=$staging" >> $env:GITHUB_OUTPUT
 

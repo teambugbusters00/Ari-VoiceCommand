@@ -16,6 +16,7 @@ from urllib.request import HTTPRedirectHandler, Request, ProxyHandler, build_ope
 import wave
 import subprocess
 from ari_intent import offline_hint
+from ari_update import VERSION, check_latest, download_update
 import sqlite3
 from contextlib import closing
 from datetime import datetime
@@ -472,6 +473,7 @@ class AriPreview:
         ttk.Button(box, text="Clear all history / गतिविधि मिटाएँ", command=self.clear_report).grid(row=18, column=1, sticky="w")
         ttk.Checkbutton(box, text="Quick open: apps + known websites (this session; websites go online)",
                         variable=self.quick_open).grid(row=20, columnspan=2, sticky="w", pady=(5, 0))
+        ttk.Button(box, text=f"Check for update ({VERSION})", command=self.find_update).grid(row=21, columnspan=2, sticky="w", pady=(5, 0))
         self.setup.after(60_000, self.check_evening)
         for variable in (self.provider, self.model, self.key, self.relay_on, self.relay_url,
                          self.token, self.voice_on, self.eleven_key, self.voice_id):
@@ -481,6 +483,50 @@ class AriPreview:
         self.create_chat_window()
         self.chat_window.geometry(f"+{max(55, min(590, setup.winfo_screenwidth() - 650))}+85")
         self.setup.lift()
+
+    def find_update(self):
+        if getattr(self, "update_busy", False):
+            return
+        if not messagebox.askyesno("Ari updates", "Check Render for a newer Windows release? No chat, screen, or keys are sent.", parent=self.setup):
+            return
+        self.update_busy = True
+        def background(task, done):
+            result = []
+            def worker():
+                try:
+                    result.append((True, task()))
+                except Exception:
+                    result.append((False, None))
+            def poll():
+                if not result:
+                    self.setup.after(90, poll)
+                    return
+                done(*result[0])
+            threading.Thread(target=worker, daemon=True).start()
+            self.setup.after(90, poll)
+        def checked(ok, record):
+            self.update_busy = False
+            if not ok:
+                messagebox.showwarning("Ari updates", "The update service is not available.", parent=self.setup)
+                return
+            if record is None:
+                messagebox.showinfo("Ari updates", "This is the newest version.", parent=self.setup)
+                return
+            destination = filedialog.asksaveasfilename(parent=self.setup,
+                title=f"Save unsigned Ari {record['version']} preview",
+                initialfile=f"Ari-{record['version']}.exe", defaultextension=".exe",
+                filetypes=[("Windows executable", "*.exe")])
+            if not destination:
+                return
+            self.update_busy = True
+            def saved(ok, _result):
+                self.update_busy = False
+                if ok:
+                    messagebox.showinfo("Ari updates", "Saved and checksum verified. The EXE was not run or installed.", parent=self.setup)
+                else:
+                    messagebox.showwarning("Ari updates", "Download failed or the checksum did not match. No update was installed.", parent=self.setup)
+            background(lambda: download_update(record, destination), saved)
+        background(check_latest, checked)
 
     def provider_changed(self, _event):
         local = self.provider.get() == OLLAMA
