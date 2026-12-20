@@ -159,3 +159,37 @@ class DryRunTests(unittest.TestCase):
         ui.add.assert_called_with("Ari", "Would open Notepad via Windows.\nNothing was opened or sent.")
         for action in (confirm, browser, local, ui.send_text):
             action.assert_not_called()
+
+
+class LocalVisionTests(unittest.TestCase):
+    @patch("ari_preview.read_response", return_value=b'{"message":{"content":"A settings window."}}')
+    def test_png_question_uses_localhost_and_no_keys(self, send):
+        from ari_preview import inspect_with_local_vision
+        self.assertEqual(inspect_with_local_vision(b"sample", "qwen2.5vl:3b", "What is visible?", "English"),
+                         "A settings window.")
+        url, data, headers, _ = send.call_args.args
+        self.assertEqual(url, "http://127.0.0.1:11434/api/chat")
+        self.assertEqual(headers, {})
+        self.assertEqual(data["messages"][1]["images"], ["c2FtcGxl"])
+        self.assertFalse(data["stream"])
+
+    @patch("ari_preview.read_response")
+    def test_rejects_nonapproved_cloud_model(self, send):
+        from ari_preview import inspect_with_local_vision
+        with self.assertRaises(ValueError):
+            inspect_with_local_vision(b"sample", "vision:cloud", "", "English")
+        send.assert_not_called()
+
+    def test_screenshot_size_and_format_guard(self):
+        from ari_preview import read_screenshot
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "test.png"
+            path.write_bytes(b"not a png")
+            with self.assertRaises(ValueError):
+                read_screenshot(path)
+            header = bytes.fromhex("89504e470d0a1a0a0000000d49484452")
+            path.write_bytes(header + (65535).to_bytes(4, "big") + (65535).to_bytes(4, "big") + bytes(9))
+            with self.assertRaises(ValueError):
+                read_screenshot(path)

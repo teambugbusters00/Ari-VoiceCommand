@@ -23,3 +23,7 @@ Reproduce and check the committed artifact with `python VoiceCommand/ari_intent.
 ### Dry run
 
 The chat's Dry run toggle shows the name of a supported app or the precise browser destination without opening it or sending anything to a provider. It is available before granting local launch permission. Offline dry run previews app launches only. To execute, turn off Dry run, enable local actions, submit the command again, and confirm. This is a command preview, not model-driven screen grounding. The UX is inspired by [Freefall](https://github.com/walidboulanouar/freefall); its code and assets are not bundled.
+
+### Local screenshot inspection
+
+Open Ari, select an already-installed local Ollama vision model, type an optional question, and click **Inspect PNG locally**. Pick one PNG (up to 4 MiB), then review the explicit consent prompt. Ari connects only to `127.0.0.1:11434` without a proxy, sends no keys, and does not upload the image to Render. This feature does not capture the screen, save the chosen image or question to the activity log, or execute anything based on the reply. The model weights, Ollama and any hardware acceleration are not bundled. No large-model training ran for this preview.
