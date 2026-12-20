@@ -200,7 +200,8 @@ def browser_action(text):
     lower = text.casefold()
     for site, url in WEB_TARGETS.items():
         if lower in {f"open {site}", f"{site} खोलो", f"{site} खोल दे",
-                     f"open {site} in chrome", f"go to chrome and open {site}"}:
+                     f"open {site} in chrome", f"go to chrome and open {site}",
+                     f"open chrome and open {site}", f"chrome खोलो और {site} खोलो"}:
             return site, url, "chrome" in lower
     for pattern in (r"(?:search|find) (?:on )?(google|youtube) (?:for )?(.+)",
                     r"go to chrome and search (google|youtube) for (.+)",
@@ -250,6 +251,15 @@ def inspect_with_local_vision(image, model, question, language):
     if not isinstance(result, str) or not result.strip():
         raise ValueError("No screenshot description returned")
     return result.strip()[:4000]
+
+
+def fixed_homepage(web):
+    return bool(web and web[0] in WEB_TARGETS and web[1] == WEB_TARGETS[web[0]])
+
+
+def can_skip_confirmation(app, web, allowed, quick_open):
+    """Session opt-in covers only known app launches or fixed homepage URLs."""
+    return bool(allowed and quick_open and ((app and app in LOCAL_ACTIONS.values()) or fixed_homepage(web)))
 
 
 def preview_action(text, offline=False):
@@ -397,6 +407,7 @@ class AriPreview:
         self.voice_id = tk.StringVar()
         self.consent = tk.BooleanVar()
         self.local_enabled = tk.BooleanVar()
+        self.quick_open = tk.BooleanVar()
         self.preview_only = tk.BooleanVar()
         self.vision_model = tk.StringVar(value=LOCAL_VISION_MODELS[0])
         self.offline = tk.BooleanVar(value=True)
@@ -442,6 +453,8 @@ class AriPreview:
                         variable=self.keep_log).grid(row=17, columnspan=2, sticky="w")
         ttk.Button(box, text="Today's activity / आज की गतिविधि", command=self.show_report).grid(row=18, column=0, sticky="w")
         ttk.Button(box, text="Clear all history / गतिविधि मिटाएँ", command=self.clear_report).grid(row=18, column=1, sticky="w")
+        ttk.Checkbutton(box, text="Quick open: apps + known websites (this session; websites go online)",
+                        variable=self.quick_open).grid(row=20, columnspan=2, sticky="w", pady=(5, 0))
         self.setup.after(60_000, self.check_evening)
         for variable in (self.provider, self.model, self.key, self.relay_on, self.relay_url,
                          self.token, self.voice_on, self.eleven_key, self.voice_id):
@@ -607,7 +620,10 @@ class AriPreview:
         self.entry.delete(0, "end")
         if self.preview_only.get():
             self.add(self.tr("You", "आप"), text)
-            plan = preview_action(text, self.session.offline or self.session.provider == OLLAMA)
+            keep_offline = (self.session.offline and not (
+                self.local_enabled.get() and self.quick_open.get() and fixed_homepage(browser_action(text))
+            ))
+            plan = preview_action(text, keep_offline or self.session.provider == OLLAMA)
             if plan:
                 route = self.tr("Default browser", "डिफ़ॉल्ट ब्राउज़र") if plan["via"] == "Default browser" else plan["via"]
                 summary = self.tr(f"Would open {plan['name']} via {route}.",
@@ -624,7 +640,8 @@ class AriPreview:
             self.add("Ari", self.tr("Web actions are off in local Ollama mode.",
                                     "Local Ollama मोड में वेब actions बंद हैं।"))
             return
-        if self.session.offline and not action:
+        if self.session.offline and not action and not (
+                self.local_enabled.get() and self.quick_open.get() and fixed_homepage(web)):
             self.add(self.tr("You", "आप"), text)
             suggestion = offline_hint(text) if not web and self.local_enabled.get() else None
             if suggestion:
@@ -644,7 +661,8 @@ class AriPreview:
             details = self.tr(f"Open {name} locally?", f"{name} खोलें?")
             if web:
                 details += "\n" + web[1]
-            if messagebox.askyesno("Ari", details, parent=self.chat_window):
+            quick = can_skip_confirmation(action, web, self.local_enabled.get(), self.quick_open.get())
+            if quick or messagebox.askyesno("Ari", details, parent=self.chat_window):
                 try:
                     if web:
                         launch_browser(web)

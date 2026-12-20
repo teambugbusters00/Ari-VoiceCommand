@@ -155,6 +155,7 @@ class DryRunTests(unittest.TestCase):
         ui.preview_only.get.return_value = True
         ui.entry.get.return_value = "Open Notepad"
         ui.speaking = False
+        ui.local_enabled, ui.quick_open = Mock(), Mock()
         ui.send()
         ui.add.assert_called_with("Ari", "Would open Notepad via Windows.\nNothing was opened or sent.")
         for action in (confirm, browser, local, ui.send_text):
@@ -225,3 +226,35 @@ class OllamaTextTests(unittest.TestCase):
         self.assertEqual(url, "https://router.huggingface.co/v1/chat/completions")
         self.assertEqual(headers["Authorization"], "Bearer hf-test")
         self.assertNotIn("hf-test", str(body))
+
+
+class QuickOpenTests(unittest.TestCase):
+    def test_only_preapproved_app_and_homepage_skip(self):
+        from ari_preview import browser_action, can_skip_confirmation, local_action
+        chrome = local_action("Open Chrome")
+        home = browser_action("Open Chrome and open YouTube")
+        self.assertEqual(home, ("youtube", "https://www.youtube.com/", True))
+        self.assertTrue(can_skip_confirmation(chrome, None, True, True))
+        self.assertTrue(can_skip_confirmation(None, home, True, True))
+        self.assertFalse(can_skip_confirmation(None, home, True, False))
+        self.assertFalse(can_skip_confirmation(None, home, False, True))
+        self.assertFalse(can_skip_confirmation(None, browser_action("search YouTube for nursery rhymes"), True, True))
+        self.assertFalse(can_skip_confirmation(("Shell", "cmd.exe"), None, True, True))
+
+    @patch("ari_preview.launch_browser")
+    @patch("ari_preview.messagebox.askyesno")
+    def test_user_homepage_command_fires_once_without_prompt(self, prompt, browser):
+        from unittest.mock import Mock
+        from ari_preview import AriPreview
+        ui = AriPreview.__new__(AriPreview)
+        ui.session = Session("English", "", "", "", offline=True)
+        ui.entry, ui.preview_only, ui.add, ui.send_text = Mock(), Mock(), Mock(), Mock()
+        ui.local_enabled, ui.quick_open, ui.record_action = Mock(), Mock(), Mock()
+        ui.local_enabled.get.return_value = ui.quick_open.get.return_value = True
+        ui.preview_only.get.return_value = False
+        ui.entry.get.return_value = "Open Chrome and open YouTube"
+        ui.speaking = False
+        ui.send()
+        browser.assert_called_once_with(("youtube", "https://www.youtube.com/", True))
+        prompt.assert_not_called()
+        ui.send_text.assert_not_called()
