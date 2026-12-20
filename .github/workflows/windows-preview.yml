@@ -5,6 +5,9 @@ on:
     branches: ['main']
     paths:
       - 'VoiceCommand/ari_preview.py'
+      - 'VoiceCommand/ari_intent.py'
+      - 'VoiceCommand/ari_intent_model.json'
+      - 'VoiceCommand/tests/test_ari_preview.py'
       - '.github/workflows/windows-preview.yml'
       - 'LICENSE'
       - 'docs/ARI_PREVIEW_NOTICE.md'
@@ -42,6 +45,12 @@ jobs:
           python-version: '3.11.9'
           architecture: 'x64'
 
+      - name: Reproduce trained offline command hint model
+        shell: pwsh
+        run: |
+          python VoiceCommand/ari_intent.py --check
+          if ($LASTEXITCODE -ne 0) { throw 'The committed model or evaluation did not reproduce.' }
+
       - name: Run restricted preview tests
         shell: pwsh
         run: |
@@ -60,6 +69,8 @@ jobs:
           $staging = Join-Path $env:RUNNER_TEMP 'ari-preview-build'
           New-Item -ItemType Directory -Path $staging | Out-Null
           Copy-Item -LiteralPath (Join-Path $source 'ari_preview.py') -Destination $staging
+          Copy-Item -LiteralPath (Join-Path $source 'ari_intent.py') -Destination $staging
+          Copy-Item -LiteralPath (Join-Path $source 'ari_intent_model.json') -Destination $staging
           "path=$staging" >> $env:GITHUB_OUTPUT
 
       - name: Build unsigned Ari preview
@@ -68,7 +79,7 @@ jobs:
         run: |
           python -m pip install --disable-pip-version-check --only-binary=:all: --report build-deps.json PyInstaller==6.16.0
           if ($LASTEXITCODE -ne 0) { throw 'Dependency installation failed.' }
-          python -m PyInstaller --noconfirm --clean --onefile --windowed --name Ari-Preview ari_preview.py
+          python -m PyInstaller --noconfirm --clean --onefile --windowed --name Ari-Preview --add-data "ari_intent_model.json:." ari_preview.py
           if ($LASTEXITCODE -ne 0) { throw 'Preview build failed.' }
           $exe = Get-Item dist/Ari-Preview.exe
           if ($exe.Length -lt 2) { throw 'Preview executable is empty.' }

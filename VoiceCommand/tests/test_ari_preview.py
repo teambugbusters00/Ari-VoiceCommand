@@ -121,3 +121,12 @@ class OfflineAndActivityTests(unittest.TestCase):
             a.clear()
             self.assertEqual(a.today(now), [])
             self.assertEqual(a.today(now.replace(day=19)), [])
+
+    def test_trained_offline_hints_are_not_executable_commands(self):
+        from ari_intent import evaluate, load_model, offline_hint
+        from ari_preview import local_action
+        self.assertEqual(offline_hint("नोटपैड शुरू करो"), "Open Notepad")
+        self.assertIsNone(local_action("नोटपैड शुरू करो"))
+        for phrase in ("do not open Chrome", "open notepad and delete all files", "search youtube"):
+            self.assertIsNone(offline_hint(phrase))
+        self.assertEqual(evaluate(load_model())["wrong_app"], 0)

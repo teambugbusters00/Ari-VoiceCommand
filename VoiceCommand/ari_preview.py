@@ -14,6 +14,7 @@ from urllib.parse import quote, urlencode
 from urllib.request import HTTPRedirectHandler, Request, ProxyHandler, build_opener
 import wave
 import subprocess
+from ari_intent import offline_hint
 import sqlite3
 from contextlib import closing
 from datetime import datetime
@@ -470,6 +471,11 @@ class AriPreview:
         action, web = local_action(text), browser_action(text)
         if self.session.offline and not action:
             self.add(self.tr("You", "आप"), text)
+            suggestion = offline_hint(text) if not web and self.local_enabled.get() else None
+            if suggestion:
+                self.add("Ari", self.tr(f"Try typing “{suggestion}”. Nothing was opened.",
+                                       f"“{suggestion}” लिखकर देखें। अभी कुछ नहीं खोला।"))
+                return
             self.add("Ari", self.tr(
                 "Offline mode opens Calculator, Notepad or Chrome. Web search and AI chat require online mode.",
                 "ऑफ़लाइन मोड में Calculator, Notepad या Chrome खोल सकते हैं। वेब सर्च और AI चैट के लिए ऑनलाइन मोड चाहिए।"))
