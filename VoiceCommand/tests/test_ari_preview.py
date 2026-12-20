@@ -94,3 +94,30 @@ class LocalActionTests(unittest.TestCase):
                          ("youtube", "https://www.youtube.com/results?search_query=a%26b", False))
         self.assertIsNone(browser_action("open file:///C:/Windows"))
         self.assertIsNone(browser_action("open YouTube and run a command"))
+
+
+class OfflineAndActivityTests(unittest.TestCase):
+    def test_offline_cannot_make_cloud_request(self):
+        with self.assertRaisesRegex(ValueError, "offline"):
+            make_chat_request(Session("English", "OpenAI", "sample", "key", offline=True), [])
+
+    def test_local_activity_isolated_by_profile_day_and_deletable(self):
+        from ari_preview import ActivityJournal
+        from datetime import datetime
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory() as base:
+            a = ActivityJournal(Path(base) / "user-a" / "activity.sqlite3")
+            b = ActivityJournal(Path(base) / "user-b" / "activity.sqlite3")
+            now = datetime(2026, 12, 20, 18)
+            self.assertEqual(a.today(now), [])
+            self.assertFalse(a.path.exists())
+            a.record("Calculator", True, now)
+            a.record("Chrome", False, now.replace(day=19))
+            with self.assertRaises(ValueError):
+                a.record("secret prompt or URL", True, now)
+            self.assertEqual(a.today(now), [("18:00:00", "Calculator", 1)])
+            self.assertEqual(b.today(now), [])
+            a.clear()
+            self.assertEqual(a.today(now), [])
+            self.assertEqual(a.today(now.replace(day=19)), [])

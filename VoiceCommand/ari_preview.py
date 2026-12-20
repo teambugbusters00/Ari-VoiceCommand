@@ -14,6 +14,10 @@ from urllib.parse import quote, urlencode
 from urllib.request import HTTPRedirectHandler, Request, ProxyHandler, build_opener
 import wave
 import subprocess
+import sqlite3
+from contextlib import closing
+from datetime import datetime
+from pathlib import Path
 
 PROVIDERS = {
     "OpenAI": ("openai", "https://api.openai.com/v1", "gpt-4o-mini"),
@@ -38,6 +42,7 @@ class Session:
     token: str = field(default="", repr=False)
     eleven_key: str = field(default="", repr=False)
     voice_id: str = ""
+    offline: bool = False
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -72,6 +77,8 @@ def validate(session: Session):
 
 
 def make_chat_request(session: Session, history):
+    if session.offline:
+        raise ValueError("Cloud calls are disabled in offline mode")
     validate(session)
     provider, endpoint, _ = PROVIDERS[session.provider]
     headers = {"Authorization": "Bearer " + session.key}
@@ -210,6 +217,47 @@ def launch_local(executable):
     os.startfile(os.path.join(directory.value, executable))
 
 
+class ActivityJournal:
+    """Optional, per-OS-user log of action labels only; no transcript, URLs or keys."""
+
+    LABELS = frozenset({"Calculator", "Notepad", "Chrome", "Google", "Youtube"})
+
+    def __init__(self, path=None):
+        self.path = Path(path) if path else Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".local" / "share") / "AriPreview" / "activity.sqlite3"
+
+    def connect(self):
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(self.path, timeout=1)
+        try:
+            conn.execute("PRAGMA secure_delete=ON")
+            conn.execute("CREATE TABLE IF NOT EXISTS activities (day TEXT NOT NULL, time TEXT NOT NULL, label TEXT NOT NULL, ok INTEGER NOT NULL)")
+            return conn
+        except Exception:
+            conn.close()
+            raise
+
+    def record(self, label, success, now=None):
+        if label not in self.LABELS:
+            raise ValueError("Unknown action label")
+        now = now or datetime.now()
+        with closing(self.connect()) as conn, conn:
+            conn.execute("INSERT INTO activities VALUES (?,?,?,?)",
+                         (now.date().isoformat(), now.strftime("%H:%M:%S"), label, int(bool(success))))
+
+    def today(self, now=None):
+        if not self.path.exists():
+            return []
+        with closing(self.connect()) as conn:
+            return conn.execute("SELECT time,label,ok FROM activities WHERE day=? ORDER BY time,rowid",
+                                ((now or datetime.now()).date().isoformat(),)).fetchall()
+
+    def clear(self):
+        if not self.path.exists():
+            return
+        with closing(self.connect()) as conn, conn:
+            conn.execute("DELETE FROM activities")
+
+
 class RequestQueue:
     def __init__(self, maximum=8):
         self.items = deque()
@@ -239,6 +287,8 @@ class AriPreview:
         self.ignore_reply = False
         self.voice_cancel = threading.Event()
         self.speaking = False
+        self.journal = ActivityJournal()
+        self.report_day = None
         setup.title("Ari | Setup & Permissions")
         setup.minsize(535, 545)
         setup.protocol("WM_DELETE_WINDOW", self.exit)
@@ -262,6 +312,8 @@ class AriPreview:
         self.voice_id = tk.StringVar()
         self.consent = tk.BooleanVar()
         self.local_enabled = tk.BooleanVar()
+        self.offline = tk.BooleanVar(value=True)
+        self.keep_log = tk.BooleanVar()
 
         def row(label, widget, index):
             ttk.Label(box, text=label).grid(row=index, column=0, sticky="w", pady=5, padx=(0, 12))
@@ -290,7 +342,14 @@ class AriPreview:
                         variable=self.local_enabled).grid(row=14, columnspan=2, sticky="w", pady=(5, 0))
         row("Character color / रंग", ttk.Combobox(box, textvariable=self.theme, values=("Classic", "Ocean", "Plum"), state="readonly"), 15)
         self.open_button = ttk.Button(box, text="Open Ari / Ari खोलें", command=self.open_chat)
-        self.open_button.grid(row=16, columnspan=2, sticky="e", pady=(10, 0))
+        self.open_button.grid(row=19, columnspan=2, sticky="e", pady=(10, 0))
+        ttk.Checkbutton(box, text="Offline mode (local commands only) / ऑफ़लाइन मोड",
+                        variable=self.offline).grid(row=16, columnspan=2, sticky="w")
+        ttk.Checkbutton(box, text="Keep a local action history / गतिविधि इसी PC पर रखें",
+                        variable=self.keep_log).grid(row=17, columnspan=2, sticky="w")
+        ttk.Button(box, text="Today's activity / आज की गतिविधि", command=self.show_report).grid(row=18, column=0, sticky="w")
+        ttk.Button(box, text="Clear all history / गतिविधि मिटाएँ", command=self.clear_report).grid(row=18, column=1, sticky="w")
+        self.setup.after(60_000, self.check_evening)
         for variable in (self.provider, self.model, self.key, self.relay_on, self.relay_url,
                          self.token, self.voice_on, self.eleven_key, self.voice_id):
             variable.trace_add("write", lambda *_: self.consent.set(False))
@@ -309,26 +368,30 @@ class AriPreview:
         return hindi if self.session and self.session.language == "हिन्दी" else english
 
     def open_chat(self):
-        if self.pending or not self.consent.get():
-            if not self.pending:
+        if self.pending:
+            return
+        if self.offline.get():
+            session = Session(self.language.get(), "", "", "", offline=True)
+        else:
+            if not self.consent.get():
                 messagebox.showwarning("Ari", "Review and allow the connections first. / पहले अनुमति दें।", parent=self.setup)
-            return
-        if self.relay_on.get() and not self.relay_url.get().strip():
-            messagebox.showwarning("Ari", "Enter the Render URL. / Render URL भरें।", parent=self.setup)
-            return
-        if self.voice_on.get() and not self.eleven_key.get().strip():
-            messagebox.showwarning("Ari", "Enter your ElevenLabs key and voice ID.", parent=self.setup)
-            return
-        session = Session(self.language.get(), self.provider.get(), self.model.get().strip(), self.key.get().strip(),
-                          self.relay_url.get().strip() if self.relay_on.get() else "",
-                          self.token.get().strip() if self.relay_on.get() else "",
-                          self.eleven_key.get().strip() if self.voice_on.get() else "",
-                          self.voice_id.get().strip() if self.voice_on.get() else "")
-        try:
-            validate(session)
-        except ValueError as error:
-            messagebox.showwarning("Ari", str(error), parent=self.setup)
-            return
+                return
+            if self.relay_on.get() and not self.relay_url.get().strip():
+                messagebox.showwarning("Ari", "Enter the Render URL. / Render URL भरें।", parent=self.setup)
+                return
+            if self.voice_on.get() and not self.eleven_key.get().strip():
+                messagebox.showwarning("Ari", "Enter your ElevenLabs key and voice ID.", parent=self.setup)
+                return
+            session = Session(self.language.get(), self.provider.get(), self.model.get().strip(), self.key.get().strip(),
+                              self.relay_url.get().strip() if self.relay_on.get() else "",
+                              self.token.get().strip() if self.relay_on.get() else "",
+                              self.eleven_key.get().strip() if self.voice_on.get() else "",
+                              self.voice_id.get().strip() if self.voice_on.get() else "")
+            try:
+                validate(session)
+            except ValueError as error:
+                messagebox.showwarning("Ari", str(error), parent=self.setup)
+                return
         if self.chat_window:
             self.chat_window.destroy()
         self.session = session
@@ -336,6 +399,7 @@ class AriPreview:
         self.last_reply = ""
         self.open_button.configure(text="Restart chat with settings / नई सेटिंग लागू करें")
         self.create_chat_window()
+        self.check_evening(reschedule=False)
 
     def create_chat_window(self):
         session = self.session
@@ -361,6 +425,8 @@ class AriPreview:
         art.create_text(74, 119, text="A R I", fill="#34504b", font=("Segoe UI", 11, "bold"))
         backend = (("Render → " if session.relay else "") + session.provider + " · " + session.model
                    if session else "Complete Setup & Permissions / पहले सेटअप पूरा करें")
+        if session and session.offline:
+            backend = self.tr("Offline · local commands", "ऑफ़लाइन · स्थानीय कमांड")
         ttk.Label(panel, text=backend).pack(anchor="w", pady=(4, 8))
         self.transcript = tk.Text(panel, wrap="word", state="disabled", padx=8, pady=8)
         self.transcript.pack(fill="both", expand=True)
@@ -402,6 +468,12 @@ class AriPreview:
             return
         self.entry.delete(0, "end")
         action, web = local_action(text), browser_action(text)
+        if self.session.offline and not action:
+            self.add(self.tr("You", "आप"), text)
+            self.add("Ari", self.tr(
+                "Offline mode opens Calculator, Notepad or Chrome. Web search and AI chat require online mode.",
+                "ऑफ़लाइन मोड में Calculator, Notepad या Chrome खोल सकते हैं। वेब सर्च और AI चैट के लिए ऑनलाइन मोड चाहिए।"))
+            return
         if action or web:
             self.add(self.tr("You", "आप"), text)
             if not self.local_enabled.get():
@@ -417,8 +489,10 @@ class AriPreview:
                         launch_browser(web)
                     else:
                         launch_local(executable)
+                    self.record_action(name, True)
                     self.add("Ari", self.tr(f"Opened {name}.", f"{name} खोल दिया।"))
                 except (OSError, ValueError):
+                    self.record_action(name, False)
                     self.add("Ari", self.tr("Could not open that app.", "ऐप नहीं खुल पाया।"))
             return
         if self.pending:
@@ -429,6 +503,52 @@ class AriPreview:
                 self.status.configure(text=self.tr("Queue full. Wait or press Stop.", "कतार भर गई। रुकें या Stop दबाएँ।"))
             return
         self.send_text(text)
+
+    def record_action(self, name, ok):
+        if self.keep_log.get():
+            try:
+                self.journal.record(name, ok)
+            except (OSError, sqlite3.Error):
+                self.status.configure(text=self.tr("Could not save local history.", "गतिविधि सहेजी नहीं जा सकी।"))
+
+    def show_report(self):
+        try:
+            rows = self.journal.today()
+        except (OSError, sqlite3.Error):
+            messagebox.showwarning("Ari", "Local history is unavailable.", parent=self.setup)
+            return
+        window = tk.Toplevel(self.setup)
+        window.title(self.tr("Today's activity", "आज की गतिविधि"))
+        report = tk.Text(window, width=52, height=18, padx=10, pady=10)
+        report.pack(fill="both", expand=True)
+        for time, action, ok in rows:
+            status = self.tr("opened", "खोला") if ok else self.tr("could not open", "नहीं खुला")
+            report.insert("end", f"{time}  {action}: {status}\n")
+        if not rows:
+            report.insert("end", self.tr("No activity recorded today.", "आज कोई गतिविधि दर्ज नहीं हुई।"))
+        report.configure(state="disabled")
+
+    def clear_report(self):
+        if not messagebox.askyesno("Ari", self.tr("Delete all Ari activity for this Windows user?",
+                                                 "इस Windows user की पूरी Ari गतिविधि मिटाएँ?"), parent=self.setup):
+            return
+        try:
+            self.journal.clear()
+            messagebox.showinfo("Ari", self.tr("Local history cleared.", "स्थानीय गतिविधि मिट गई।"), parent=self.setup)
+        except (OSError, sqlite3.Error):
+            messagebox.showwarning("Ari", "Could not clear local history.", parent=self.setup)
+
+    def check_evening(self, reschedule=True):
+        now = datetime.now()
+        if self.session and self.keep_log.get() and now.hour >= 18 and self.report_day != now.date():
+            try:
+                if self.journal.today(now):
+                    self.report_day = now.date()
+                    self.show_report()
+            except (OSError, sqlite3.Error):
+                pass
+        if reschedule:
+            self.setup.after(60_000, self.check_evening)
 
     def send_text(self, text):
         self.add(self.tr("You", "आप"), text)
