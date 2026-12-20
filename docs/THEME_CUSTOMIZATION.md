@@ -1,56 +1,37 @@
-# 테마 커스터마이징 가이드
+# Theme Customization Guide
 
-Ari의 UI 테마를 바꾸는 방법을 정리한 문서입니다.
-테마를 바꾸면 설정창, 텍스트 채팅 UI, 그리고 2026-04에 추가된 **스킬 관리 창(SkillsDialog)** 까지 함께 바뀝니다.
+Ari themes apply to Settings, the text chat, and the Skills Manager (`SkillsDialog`, introduced in April 2026).
 
-## 방법 1: 설정창 팔레트 에디터 (권장)
+## Option 1: Use the palette editor (recommended)
 
-가장 간단한 방법은 설정창의 팔레트 에디터를 쓰는 것입니다.
+Open **Settings → Device Settings → Edit Palette**.
 
-설정창 → **장치 설정** 탭 → **🎨 팔레트 직접 편집** 버튼을 누르면 별도 창이 열립니다.
+- Enter a `#RRGGBB` value next to a swatch or select **Choose** to open the color picker.
+- Changes appear immediately in the Settings preview.
+- **Save as Theme** writes a custom theme you can select from the preset list later.
+- **Reset Preset** restores the selected preset's colors.
+- **Edit JSON** lets you edit the entire palette as JSON.
 
-- 색상 스워치 옆 입력란에 `#RRGGBB` 값을 직접 넣거나, **선택** 버튼으로 색상 피커를 띄웁니다.
-- 바꾼 내용은 설정창 미리보기에 바로 반영됩니다.
-- **테마로 저장** 버튼을 누르면 커스텀 테마 파일이 만들어지고, 이후 프리셋 목록에서 고를 수 있습니다.
-- **프리셋 초기화** 버튼은 지금 선택된 프리셋 색상으로 되돌립니다.
-- 아래쪽 **JSON 직접 편집** 패널에서 팔레트 전체를 JSON 텍스트로 한 번에 손볼 수도 있습니다.
+## Option 2: Edit theme JSON directly
 
-## 방법 2: JSON 파일 직접 편집
+### Font attribution
 
-색상 값을 세세하게 관리하고 싶다면 JSON 파일을 직접 편집하면 됩니다.
+The example uses [DNFBitBitv2 from Nexon](https://df.nexon.com/data/font/dnfbitbitv2). Check its license before sharing or distributing a theme that uses it.
 
-### 폰트 출처
+### Theme file locations
 
-- 예시 테마에서 쓰는 `DNFBitBitv2` 폰트의 공식 출처:
-  <https://df.nexon.com/data/font/dnfbitbitv2>
-- 테마를 배포하거나 공유할 때는 이 폰트의 이용 조건도 같이 확인해 주세요.
+After you run the Windows executable once, Ari creates the default theme JSON in `%AppData%\Ari\theme`.
 
-### 테마 파일 위치
+If you run the source with `VoiceCommand\.venv\Scripts\python.exe VoiceCommand\Main.py`, themes are in `VoiceCommand\.ari_runtime\theme`. The repository's defaults are in `VoiceCommand/theme`.
 
-빌드된 EXE를 한 번 실행하면 기본 테마 JSON이 아래 위치에 만들어집니다.
+### Editing a theme
 
-```text
-빌드된 exe 기준 테마 경로:
-%AppData%\Ari\theme
+1. Open the theme folder for your installation.
+2. Copy `default.json` to a new file such as `my_theme.json`.
+3. Edit the new file in a text editor.
+4. Select the theme in Settings. It takes effect immediately, including in panels that are already open, such as the Skills Manager.
 
-소스 실행(`VoiceCommand\.venv\Scripts\python.exe VoiceCommand\Main.py`) 기준 테마 경로:
-VoiceCommand\.ari_runtime\theme
-```
-
-개발 환경에서는 기본 파일이 아래 폴더에 있습니다.
-
-```text
-VoiceCommand/theme
-```
-
-### 수정 방법
-
-1. 빌드된 exe라면 `%AppData%\Ari\theme`, 소스 실행이라면 `VoiceCommand\.ari_runtime\theme` 폴더를 엽니다.
-2. `default.json`을 복사해 새 이름(예: `my_theme.json`)으로 저장합니다.
-3. JSON 파일을 텍스트 편집기로 열어 고칩니다.
-4. 설정창에서 그 테마를 고르면 UI가 바로 바뀌고, 스킬 관리 창처럼 이미 열려 있는 패널에도 반영됩니다.
-
-### JSON 색상 키 목록
+### JSON color keys
 
 ```json
 {
@@ -86,9 +67,9 @@ VoiceCommand/theme
 }
 ```
 
-## 주의사항
+## Notes
 
-- JSON 문법이 깨지면 그 테마는 로드되지 않고 기본 테마가 적용됩니다.
-- 색상은 `#RRGGBB` 형식으로 쓰세요. `rgba()` 형식은 일부 위젯에서 먹지 않을 수 있습니다.
-- 테마 변경은 UI에만 영향을 주며, TTS 워커나 음성 엔진은 재시작되지 않습니다.
-- 바뀐 색이 바로 보이지 않으면 설정창에서 테마를 다시 선택해 보세요.
+- Invalid JSON causes Ari to fall back to the default theme.
+- Use `#RRGGBB` colors. Some widgets do not accept `rgba()`.
+- Theme changes affect the UI only. They do not restart the speech engine or TTS workers.
+- If a change does not appear immediately, reselect your theme in Settings.

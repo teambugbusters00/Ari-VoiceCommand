@@ -1,578 +1,284 @@
-# 프로그램 사용 가이드
+# Ari Usage Guide
 
-Ari를 어떻게 실행하고, 어떤 흐름으로 쓰고, 로컬 AI와 자동화를 어떻게 설정하는지 정리한 문서입니다.
-README가 프로젝트 전체를 소개한다면, 이 문서는 실제로 쓰고 설정하는 절차에 초점을 둡니다.
+This guide covers the original Ari desktop application: installation, voice and text settings, optional local models, and advanced configuration. The standalone Ari Preview is a separate, smaller build and does not include the original application's full automation or plugin features.
 
-## 1. 실행
+## 1. Launching Ari
 
-먼저 기본 의존성을 설치한 뒤 앱을 실행합니다.
+Install the standard dependencies and start the app from the `VoiceCommand` directory:
 
-```bash
+```bat
 cd VoiceCommand
 setup.bat
 Ari.vbs
 ```
 
-명령줄에서 설치하려면 `setup.bat` 대신
-`py -3.11 install_dependencies.py`를 실행해 주세요.
+For a command-line installation, run `py -3.11 install_dependencies.py` instead of `setup.bat`. Launch with `Ari.vbs` to avoid a console window. Use `Ari.bat` only when diagnosing startup errors. If the VBS launcher fails, its dialog includes the end of `VoiceCommand/.ari_runtime/launcher_error.log`. Starting Ari twice opens the existing character window rather than starting a second instance.
 
-일반 실행에는 콘솔 창을 띄우지 않는 `Ari.vbs`를 사용해 주세요. 시작 오류를
-콘솔에서 직접 확인할 때만 진단용 `Ari.bat`를 사용해 주세요. `Ari.vbs` 실행이
-실패하면 `VoiceCommand/.ari_runtime/launcher_error.log`의 마지막 부분을 담은
-메시지 상자가 표시됩니다.
+Text chat works without a microphone. Use **Device Settings → Microphone and Speaker Diagnostics** to check the input level and record and play a three-second sample. Speech Recognition, AI Settings, and TTS Settings also provide separate input, provider connection, and output tests. If the microphone is disconnected at startup, Ari retries the saved device at increasing intervals, from 5 to 60 seconds. Reconnecting should not require restarting the app.
 
-마이크가 연결되어 있지 않아도 앱과 텍스트 채팅은 사용할 수 있습니다. 음성 입력만
-마이크가 필요합니다. 장치 설정의 `마이크 및 스피커 진단`에서는 마이크 입력 레벨과
-3초 녹음·재생을 확인할 수 있습니다. `음성 인식 설정`의 짧은 문장 인식 시험과
-`AI 설정`의 `선택한 LLM 연결 확인`, `TTS 설정`의 `음성 출력 시험`도 각 입력·출력 경로를 확인할 때 쓸 수 있습니다.
+### Checking for updates
 
-시작할 때 마이크를 열지 못했어도 장치를 연결하면 재시작 없이 음성 인식이 돌아옵니다. Ari가 5초부터
-최대 60초까지 간격을 늘려 가며 저장된 장치를 다시 엽니다.
+The bottom of Settings shows the installed version and commit. Release versions check for updates once daily by default. Under **About and Updates**, you can turn off checks (`update_check_enabled`), check manually, or skip a version. Ari links to release details but does not install updates automatically. It announces the installed version once after an update and clears a pending notice when its version is no newer than the running build.
 
-Ari가 이미 실행 중일 때 다시 실행하면 새 인스턴스를 띄우지 않고 기존 캐릭터 창을 표시합니다.
+Set `update_channel` to `beta` in `ari_settings.json` to see prereleases. The beta channel still shows newer stable builds and ignores prereleases older than a skipped stable version.
 
-### 업데이트 확인
+After installation, run the repository validation once if you want to check your setup:
 
-설정 창 아래쪽에서 설치된 버전과 커밋 정보를 확인할 수 있습니다. 릴리스 빌드는 하루 한 번
-업데이트를 확인합니다. 설정 → `정보·업데이트`의 `update_check_enabled` 기본값은 `true`이며,
-이 화면에서 자동 확인을 끄거나 지금 확인하고 특정 버전을 건너뛸 수 있습니다. Ari는 새 버전을
-알리고 릴리스 정보를 연결하지만 업데이트를 자동 설치하지는 않습니다. 업데이트를 설치한 뒤
-첫 실행에서는 설치된 버전을 한 번 알립니다. 저장해 둔 대기 중 업데이트 버전이 실행 중인 버전과 같거나 낮으면 안내를 띄우지 않고 그 상태를 지웁니다.
-
-`ari_settings.json`의 `update_channel`을 `beta`로 바꾸면 시험판도 안내받습니다. 베타 채널에서도 더 높은
-정식판이 나오면 정식판을 안내합니다. 정식판을 건너뛴 경우에는 그보다 낮은 시험판을 안내하지 않습니다.
-
-설치를 마쳤다면 아래 검증 명령을 한 번 돌려 보시길 권합니다.
-
-```bash
+```bat
 .venv\Scripts\python.exe validate_repo.py
 ```
 
-### 선택 의존성 설치
+### Optional dependencies
 
-기본 의존성만 있어도 앱은 돌아가지만, 아래 기능을 쓰려면 패키지를 더 설치해야 합니다.
+Screen text verification uses OCR. Install EasyOCR, or use pytesseract with a separate Tesseract installation:
 
-```bash
-# OCR 기반 화면 텍스트 검증 (비전 검증 기능)
-.venv\Scripts\python.exe -m pip install "easyocr>=1.7.0"          # 권장, 한국어 지원
-# .venv\Scripts\python.exe -m pip install "pytesseract>=0.3.10"   # 경량 대안 (Tesseract 별도 설치 필요)
+```bat
+.venv\Scripts\python.exe -m pip install "easyocr>=1.7.0"
+.venv\Scripts\python.exe -m pip install "pytesseract>=0.3.10"
 ```
 
-의미 기반 전략 기억 검색은 로컬 ONNX 임베더를 사용합니다. 모델은 처음 사용할 때 내려받아
-로컬에서 실행합니다. 원격 임베딩 선택과 전송되는 텍스트는 [API 키 보관](./CREDENTIALS.md)을
-참고하세요.
+The project requires `numpy<2`; retain that constraint when installing optional packages. Semantic strategy search uses a local ONNX embedder downloaded the first time you use it. For the optional remote embedding mode and what it sends, see [Credential Storage](./CREDENTIALS.md).
 
-> **주의**: easyocr가 NumPy를 올려 버릴 수 있습니다. 다만 `requirements.txt`에 `numpy<2` 제약이 걸려 있어 설치 순서와 상관없이 `numpy 1.x`가 유지됩니다.
+### Virtual environments
 
-### 프로젝트 가상환경 구조
+- `.venv`: main app and general optional dependencies.
+- `.venv-tts`: CosyVoice3 dependencies, including its CUDA-enabled PyTorch.
 
-- `.venv`에는 메인 앱과 일반 선택 의존성을 설치합니다.
-- `.venv-tts`에는 CosyVoice3의 CUDA torch와 TTS 의존성만 설치합니다.
+The two environments prevent dependency version conflicts. Use `setup.bat --with-tts` if you want CosyVoice3 during setup.
 
-CosyVoice3의 CUDA torch와 메인 앱의 의존성은 버전이 충돌할 수 있어서, 가상환경을 둘로
-나눠 두었습니다.
-CosyVoice3까지 준비하려면 `setup.bat --with-tts`를 실행해 주세요.
+## 2. First-time setup
 
-## 2. 기본 사용 흐름
+1. Start Ari and right-click its tray icon to open Settings. Long tabs can be scrolled when the window is small.
+2. If needed, go to **TTS Settings → Local Install** to install Ollama or CosyVoice3.
+3. Choose your AI model, TTS engine, and theme.
+4. Activate voice input with your wake word or open **Text Chat** from the tray.
+5. For a source run with `.venv\Scripts\python.exe Main.py`, settings, memory, and schedules are in `VoiceCommand/.ari_runtime/`. Builds produced by `build_exe.py` use `%AppData%/Ari/`. Migration from an older launch folder also brings over `fact_suggestions.json`, `mood_state.json`, and `strategy_embeddings.npy`.
+6. Source and test runs look first for `VoiceCommand/.ari_runtime/reference.wav` and then `VoiceCommand/reference.wav`. The built app looks in `%AppData%/Ari/reference.wav` before using the bundled file.
 
-처음 실행했다면 아래 순서대로 설정을 마치시면 됩니다.
+### 2-1. Character widget plugins
 
-1. 앱을 실행합니다.
-2. 트레이 아이콘 우클릭으로 설정창을 엽니다.
-   설정 창을 작게 줄여도 에이전트·확장·학습·활동 반응·업데이트 탭의 내용을 스크롤해 볼 수 있습니다.
-3. 필요한 경우 `TTS 설정` 탭 맨 위 `로컬 설치` 섹션에서 Ollama 또는 CosyVoice3를 먼저 설치합니다.
-4. AI 모델, TTS, UI 테마를 원하는 값으로 조정합니다.
-5. 웨이크워드(`아리야`) 또는 트레이 메뉴 → `💬 텍스트 대화`로 명령합니다.
-6. 소스에서 `.venv\Scripts\python.exe Main.py`로 실행하면 설정/메모리/예약 상태는 `VoiceCommand/.ari_runtime/` 아래에 저장됩니다.
-7. `build_exe.py`로 빌드한 exe를 실행하면 같은 상태 파일은 `%AppData%/Ari/` 아래에 저장됩니다.
-   예전 실행 폴더의 데이터를 `%AppData%/Ari`로 가져올 때 기억 제안(`fact_suggestions.json`), 기분 상태(`mood_state.json`), 전략 임베딩(`strategy_embeddings.npy`)도 함께 가져옵니다.
-8. CosyVoice용 `reference.wav`도 같은 규칙을 따릅니다. 소스/테스트 실행 시 `VoiceCommand/.ari_runtime/reference.wav`를 먼저 찾고, 없으면 `VoiceCommand/reference.wav`를 사용합니다. 빌드된 exe 실행 시에는 `%AppData%/Ari/reference.wav`를 먼저 찾고, 없으면 번들된 `reference.wav`를 사용합니다.
+Marketplace plugins can add affinity indicators, foreground-app reactions, system-monitor overlays, birthday or special-date events, and bubble history or custom messages. Plugins are separate from the main repository. Put trusted ZIP packages in `%AppData%\Ari\plugins` for a built app or `VoiceCommand\.ari_runtime\plugins` for a source run. Installed plugins may add tray or character menu items and voice commands.
 
-### 2-1. 캐릭터 위젯 플러그인 확장
+### 2-2. Voice input and stopping playback
 
-캐릭터 위젯은 마켓플레이스 플러그인으로 상태에 반응하는 UI까지 확장할 수 있습니다.
+- Change wake words and activation settings under **Device Settings → Speech Recognition Settings**. You can say the wake word and request in the same utterance.
+- The default global voice shortcut is `Ctrl+Alt+Space` in push-to-talk mode (`push_to_talk`). Set `voice_activation_hotkey` and `voice_activation_mode` to change the shortcut or switch to press-once activation.
+- Click the character briefly to listen for one utterance, or hold the click to keep listening.
+- Choose Google STT for online recognition or Whisper for offline recognition. Whisper defaults to `small`; download its model from the same settings screen.
+- Ari waits up to 5 seconds for speech to begin and records an utterance for up to 15 seconds. If it recognizes the same phrase again within 2 seconds, it suppresses the duplicate and explains why in a speech bubble.
+- Automatic microphone sensitivity is off by default. Try a lower manual sensitivity setting if quiet speech is missed; increase it gradually if background noise prevents Ari from detecting the end of an utterance. Invalid or saved values below 1 reset to 300.
+- **Agent → Fast Local Processing** handles basic requests such as asking the time without an AI call. It is enabled by default. The local decision model loads on the first command unless you choose **Reload Model**.
+- While listening for the wake word, Ari filters silence and likely non-speech before calling STT. Actual results depend on the selected device and room noise.
+- To cancel generation and playback, press **Esc** in text chat, use the tray's stop action, click the speaking character, or press the voice shortcut.
 
-예를 들면 이런 기능을 플러그인으로 붙일 수 있습니다.
+### 2-3. Activity reactions
 
-- 친밀도 확인 오버레이
-- 포그라운드 앱 반응
-- 시스템 모니터 오버레이
-- 특별 날짜 / 생일 이벤트
-- 말풍선 히스토리 / 커스텀 메시지 관리
+Under **Settings → Activity Reactions**, configure reactions to leaving or returning, screen locking, Do Not Disturb or fullscreen mode, app category, game mode, and extended IDE use. App-category reactions and automatic game mode are off by default. If activity context goes to the language model, Ari sends the category and elapsed time, not window titles or process names. While game mode is active, Ari uses Edge TTS without changing the saved setting. It can wait up to 30 seconds for the previous local TTS worker to clean up before restoring it.
 
-참고할 점:
+## 3. Text Chat
 
-- 메인 저장소에는 이런 기본 플러그인 구현을 넣지 않습니다.
-- 필요한 기능은 마켓플레이스 ZIP을 내려받아 `%AppData%\Ari\plugins` 또는 `VoiceCommand\.ari_runtime\plugins`에 넣어 쓰면 됩니다.
-- 플러그인을 설치하면 트레이 메뉴, 캐릭터 메뉴, 명령 체계에 해당 기능이 자동으로 등록될 수 있습니다.
+- You can chat and request supported tasks without using a microphone.
+- The **Memory Status** panel shows recent topics, suggested commands, and a summary of preferences.
+- Smart Assistant mode makes Ari more likely to use its available tools for complex requests. It is not a master switch for the agent engine; explicit multi-step requests may still use tools when it is off.
+- Answers and execution steps wrap within the chat window. Long suggested commands are shortened and their full text appears in a tooltip.
+- The desktop speech bubble stays above the visible character frame and within the screen. It shows up to eight recent lines without Markdown markers or added emotion emojis. The cleanup preserves meaningful trailing punctuation.
+- Tool-assisted responses can stream in sequence. Speech may start once a sentence is ready rather than waiting for the complete answer. Stopping the response cancels pending speech too.
 
-### 2-2. 음성 입력과 중단
+## 3-1. Scheduled tasks
 
-- 기본 웨이크워드는 `아리야`, `시작`입니다. 웨이크워드와 명령을 한 번에 말할 수 있습니다. 예: `아리야, 메모장 열어줘`. 목록과 사용 여부는 설정 → `장치 설정` → `음성 인식 설정`에서 바꿉니다.
-- 같은 창에서 전역 음성 단축키를 설정할 수 있습니다. 기본값은 `Ctrl+Alt+Space`이며, 기본 듣기 방식은 누르고 있는 동안 듣기(`push_to_talk`)입니다. 한 번 눌러 시작하는 방식으로도 바꿀 수 있습니다. 설정 키는 `voice_activation_hotkey`와 `voice_activation_mode`입니다.
-- 캐릭터를 짧게 클릭하면 한 번 듣고 발화 끝을 감지합니다. 길게 누르면 누르는 동안 듣습니다.
-- 설정 → `장치 설정` → `음성 인식 설정`에서 Google STT(온라인) 또는 Whisper(오프라인)를 고를 수 있습니다. Whisper 모델은 기본 `small`이며, 같은 화면에서 모델을 내려받습니다.
-- 음성 입력은 발화 시작을 최대 5초 기다린 뒤 시작된 문장을 최대 15초까지 녹음합니다. 직전 2초 안에 같은 문장이 다시 인식되면 중복 실행을 억제하고 안내 말풍선을 표시합니다.
-- 같은 화면의 `마이크 감도`에서 `자동 감도 조정 사용`은 기본으로 꺼져 있습니다. 자동 조정이 켜져 있으면 작은 마이크 소리를 무음으로 판단해 인식하지 못할 수 있으므로, 인식이 잘 되지 않으면 수동 감도 값을 낮춰 주세요. 반대로 감도 값이 주변 소음보다 낮으면 말이 끝난 것을 알아채지 못해 웨이크워드 반응이 없거나 명령 인식이 늦어지므로, 그때는 값을 조금씩 올려 주세요. 저장된 감도 값이 1 미만이거나 숫자가 아니면 불러올 때 기본값 300으로 되돌리며, 1 이상인 값은 유지합니다.
-- 설정 → `에이전트` → `빠른 로컬 처리`는 기본으로 켜져 있어, 앱 실행·시간 확인 같은 간단한 명령을 AI 호출 없이 바로 처리합니다. 끄면 모든 요청이 AI를 거칩니다.
-- 설정 → `에이전트`의 로컬 판단 모델은 첫 명령 때 불러오므로 그 전에는 `아직 불러오지 않음 (첫 명령 때 불러옵니다)`로 표시됩니다. `모델 다시 불러오기`를 누르면 바로 읽고 `준비됨`으로 바뀝니다.
-- 웨이크워드를 기다리는 동안 무음이나 음성으로 보이지 않는 구간은 STT로 보내기 전에 걸러집니다. 실제 마이크 인식은 선택한 장치와 주변 소리에 따라 달라지므로, 필요하면 위의 음성 인식 시험으로 확인해 주세요.
-- 텍스트 채팅에서는 `Esc`, 트레이 메뉴의 중단 동작, 말하는 중 캐릭터 클릭 또는 음성 단축키로 현재 응답 생성과 음성 재생을 멈출 수 있습니다.
+The task manager and side panel wrap long task names, schedules, descriptions, and results. If the schedule is full, Ari clears completed one-time tasks, not paused tasks. If the schedule file cannot be read, Ari keeps a copy with a `.corrupt-` suffix and starts with an empty list.
 
-### 2-3. 활동 반응
+## 4. Agent Skills and MCP
 
-설정 → `활동 반응`에서 자리 비움·복귀, 화면 잠금, 방해 금지·전체 화면, 앱 종류, 게임 모드와 IDE 장시간 사용에 대한 반응을 조정할 수 있습니다. 앱 종류 반응과 자동 게임 모드는 기본적으로 꺼져 있습니다. 상황 정보를 LLM에 제공할 때는 앱 종류와 경과 시간을 사용하며 창 제목이나 프로세스 이름은 보내지 않습니다. 게임 모드는 실행 중에만 가벼운 Edge TTS로 바꿔 쓰고 저장된 TTS 설정은 건드리지 않으므로, 게임 모드를 끄면 원래 TTS로 돌아갑니다. 이때 이전 로컬 TTS 정리를 최대 30초 기다린 뒤 복원합니다.
+### 4-1. Where to manage skills
 
-## 3. 텍스트 채팅 UI
+Open **Manage Skills** from the tray or go to **Settings → Extensions → Agent Skills**. Both open the same list.
 
-텍스트 채팅 UI만 써도 음성 입력 없이 대부분의 기능을 쓸 수 있습니다.
+### 4-2. Supported formats
 
-- 목소리를 내지 않고도 대화하고 작업을 시킬 수 있습니다.
-- 상단 `기억 상태` 패널에서 최근 주제, 추천 명령, 선호 요약을 볼 수 있습니다.
-- 스마트 어시스턴트 모드를 켜면 복합 요청이 도구 실행이나 `run_agent_task`로 더 적극적으로 이어집니다.
-- 다만 이 모드는 자율 실행 엔진을 켜고 끄는 스위치가 아닙니다. 모드가 꺼져 있어도 다단계 요청을 명시하거나 LLM이 직접 tool call을 하면 에이전트가 움직일 수 있습니다.
-- 답변 중 채팅창이 깜박이지 않으며 폭이 화면 밖으로 넓어지지 않고, 본문은 패널 안에서 줄바꿈됩니다. `자주 쓰는 명령` 제안 칩의 긴 문구는 말줄임표로 표시하고 전체 문구는 툴팁으로 보여 주며, 에이전트 진행 패널의 긴 단계 설명도 줄바꿈됩니다.
-- 데스크톱 캐릭터 말풍선은 현재 프레임에서 불투명한 픽셀이 시작되는 선 바로 위에 붙고 화면 밖으로 나가지 않습니다. 최근 내용 최대 8줄만 표시하며 앞부분은 줄임표로 줄이고, 굵게·제목·코드 표시 같은 마크다운 기호와 감정 이모지 오버레이, 응답 앞 이모지는 숨깁니다.
-- 모델 응답 끝의 `#]#` 같은 의미 없는 기호 조각은 제거하지만, `C# 기호: #`처럼 문장 내용인 끝 기호는 남깁니다.
-- 도구를 사용하는 대화도 생성 중인 응답을 순서대로 보여 주며, 문장이 준비되면 전체 생성이 끝나기 전에 음성 재생을 시작할 수 있습니다.
-- 말하는 도중 중단하면 진행 중인 생성과 대기 중인 음성 재생도 함께 취소됩니다.
+Skills can be installed from a local `SKILL.md`, a GitHub source path, or an HTTPS address for a `SKILL.md` or downloadable ZIP. Ari keeps installed skills, their descriptions, origins, and enabled states in the runtime `skills/` folder. Only use sources you trust.
 
-## 3-1. 예약 작업 UI
+### 4-3. MCP skills
 
-- 예약 작업 관리 창과 사이드 패널은 긴 작업명·설명·스케줄 문자열을 알아서 줄바꿈해 보여줍니다.
-- 최근 실행 결과가 길어도 가로 스크롤 없이 패널 안에서 읽을 수 있습니다.
-- 예약이 가득 찼을 때는 일시중지한 예약을 지우지 않고, 예정대로 끝난 일회성 예약만 정리합니다.
-- 예약 파일이 손상돼 읽을 수 없으면 손상본을 같은 폴더에 `.corrupt-`가 붙은 이름으로 남기고 빈 목록으로 시작합니다.
+Ari recognizes a skill with an HTTPS `/mcp` endpoint as an MCP skill. If a request matches its keywords, Ari adds the skill and MCP guidance to the model context and uses its registered MCP connector. The endpoint must be publicly reachable over HTTPS. Private and loopback addresses are rejected, redirects are checked again, and responses are capped at 10 MB. See [Advanced Agent Guide](./AGENT_ADVANCED.md) for network access limits.
 
-## 4. 에이전트 스킬 (Skills) / MCP
+### 4-4. Metadata and localization
 
-Agent Skills와 MCP는 Ari가 다룰 수 있는 작업 범위를 넓히는 핵심 수단입니다.
+Set these fields in the skill's `SKILL.md` frontmatter:
 
-### 4-1. 어디서 관리하나요?
+- `skill_type`: `prompt_only`, `search`, `script`, or `mcp`.
+- `triggers_ko`, `triggers_en`, `triggers_ja`: localized matching keywords.
+- `description_ko`, `description_en`, `description_ja`: localized descriptions.
+- `search_query_template_ko`, `search_query_template_en`, `search_query_template_ja`: localized templates for live searches.
 
-- 트레이 메뉴의 `🧩 스킬 관리`
-- 설정창 `확장` 탭 아래 `Agent Skills` 섹션
-
-두 경로 모두 같은 스킬 목록으로 이어집니다.
-
-### 4-2. 어떤 형식을 지원하나요?
-
-- **로컬 경로:** `...\my-skill\SKILL.md`
-- **GitHub 경로:** `NomaDamas/k-skill/tree/main/coupang-product-search`
-- **HTTPS URL:** `SKILL.md` 직접 URL 또는 GitHub ZIP 다운로드 경로
-
-설치한 스킬은 런타임 기준 `skills/` 디렉터리에 저장되고, 설명·원본·활성화 상태도 함께 관리됩니다.
-
-### 4-3. MCP 스킬은 어떻게 동작하나요?
-
-- `SKILL.md` 안에 HTTPS `/mcp` 엔드포인트가 적혀 있으면 MCP 스킬로 인식합니다.
-- 사용자 요청이 그 스킬의 키워드와 맞으면 LLM 시스템 프롬프트에 스킬 내용과 MCP 안내가 자동으로 들어갑니다.
-- 실제 실행은 내장 도구 `mcp_call(endpoint, tool, arguments)`이 맡습니다.
-- MCP 호출은 **HTTPS 엔드포인트만 허용**합니다.
-- 엔드포인트는 공개 인터넷 주소여야 합니다. 사설·루프백 주소는 거부하고 리디렉션될 때마다 다시 확인하며, 응답은 10MB까지만 받습니다. 자세한 기준은 [네트워크 접근 제한](./AGENT_ADVANCED.md#네트워크-접근-제한)을 참고하세요.
-
-### 4-4. 스킬 메타데이터와 i18n은 어떻게 쓰나요?
-
-스킬 라우팅 품질을 높이려면 `SKILL.md` frontmatter에 아래 필드를 넣어 두시길 권합니다.
-
-- `skill_type`: `prompt_only` / `search` / `script` / `mcp`
-- `triggers_ko`, `triggers_en`, `triggers_ja`: 언어별 매칭 키워드
-- `description_ko`, `description_en`, `description_ja`: 언어별 스킬 설명
-- `search_query_template_ko`, `search_query_template_en`, `search_query_template_ja`: 실시간 검색형 스킬의 언어별 검색 템플릿
-
-예시:
+For example:
 
 ```yaml
 skill_type: search
-triggers_ko:
-  - 경기 결과
-  - 순위
 triggers_en:
   - match results
   - standings
-triggers_ja:
-  - 試合結果
-  - 順位
-description_ko: 특정 리그 경기 결과와 순위를 조회한다.
 description_en: Retrieve match results and standings for a league.
-description_ja: リーグの試合結果と順位を取得する。
-search_query_template_ko: LCK {date} 경기 결과
 search_query_template_en: LCK {date} match results
-search_query_template_ja: LCK {date} 試合結果
 ```
 
-덧붙이면:
+When metadata is absent, Ari can fall back to the skill's name and description. Explicit localized keywords and descriptions improve matching. Search skills prioritize live web search when relevant; script skills can route to the task runner.
 
-- 위 필드를 다 채우지 않아도 Ari는 스킬 이름과 설명으로 **기본 키워드 fallback** 을 시도합니다.
-- 다만 다국어 사용자 경험을 안정적으로 맞추려면 `triggers_*` 와 `description_*` 를 적어 두는 편이 가장 안전합니다.
-- `search` 타입 스킬은 실시간 데이터 질의에서 `web_search` 우선 경로를 탑니다.
-- `script` 타입 스킬은 필요하면 `run_agent_task` 경로로 승격됩니다.
+### 4-5. Skills Manager actions
 
-### 4-5. UI에서 무엇을 할 수 있나요?
+View installed skills and their `SKILL.md` previews, look for the `[MCP]` badge, toggle skills, update from a linked source, or remove entries. The window stays open during updates. If an update is interrupted, Ari restores the previous state on the next launch, preserving enabled settings.
 
-- 설치된 스킬 목록 확인
-- `SKILL.md` 본문 미리보기
-- MCP 스킬 `[MCP]` 배지 확인
-- 활성화 / 비활성화 전환
-- 설치 원본이 있을 경우 업데이트
-- 스킬 삭제
+### 4-6. Skills vs. plugins
 
-설치·업데이트 중에는 스킬 창이 닫히지 않습니다. 업데이트가 도중에 끊기면 다음 시작 때 이전 상태로 되돌리며, 함께 교체되는 스킬의 켜짐 상태는 유지됩니다.
+**Plugins** add runtime code and capabilities. **Skills** give the model reusable instructions and can include scripts or links to MCP tools. Neither should be installed from an untrusted source.
 
-### 4-6. 플러그인과 무엇이 다른가요?
+## 5. System controls and timers
 
-- **플러그인:** Python 코드나 ZIP을 앱에 로드해 기능 자체를 늘립니다.
-- **Agent Skills:** `SKILL.md` 지침에 필요하면 `scripts/`와 MCP 엔드포인트를 곁들여 LLM의 도구 사용 흐름을 넓힙니다.
+### Shutdown, restart, and cancel
 
-정리하면 플러그인은 런타임 기능을 늘리는 쪽이고, Agent Skills는 에이전트가 가진 작업 지식과 도구 연결을 넓히는 쪽입니다.
+`Shut down my computer` or `Restart my computer` starts a 10-second countdown. You can ask for a delay such as five minutes, a compound delay such as one hour and thirty minutes, or a clock time. `Cancel the shutdown` cancels any pending shutdown. Negated or informational phrases such as `Do not restart` or `How do I shut down?` do not trigger a power action. A model response mentioning shutdown does not cause it unless the user requested it.
 
-## 5. 시스템 제어 명령
+### Timers and alarms
 
-### 종료 / 재시작 / 취소
+Examples: `Set a 10-minute timer`, `Set a timer for 1 minute 30 seconds`, `Cancel the timer`, and `How much time is left?`. The parser supports English, Korean, and Japanese time units, including mixed-language durations.
 
-| 예시 | 동작 |
-|------|------|
-| `컴퓨터 꺼줘` | 10초 후 종료 |
-| `5분 뒤에 컴퓨터 꺼줘` | `shutdown /s /t 300` 예약 |
-| `1시간 30분 뒤에 꺼줘` | `shutdown /s /t 5400` 예약 (복합 표현 지원) |
-| `오후 11시에 컴퓨터 꺼줘` | 현재 시각 기준 남은 초 계산해 예약 |
-| `컴퓨터 재시작해줘` / `재부팅해줘` | `shutdown /r /t 10` 실행 |
-| `종료 취소해줘` | `shutdown /a` 실행, 예약 없으면 안내 |
+## 6. Scheduling examples
 
-`재부팅하지 마`, `컴퓨터 종료 방법 알려줘`처럼 부정하거나 다른 뜻이 섞인 말은 전원 명령으로 실행하지 않고 대화로 답합니다.
-대화 모델의 응답에 종료가 언급되더라도, 사용자가 직접 종료를 요청하지 않았다면 컴퓨터를 끄지 않습니다.
+- Remind me in five minutes.
+- Open Notepad at 11:00.
+- Remind me to organize my report at 11:30.
+- Give me the weather every morning at 9:00.
+- Show my scheduled tasks.
+- Cancel a scheduled task by its ID.
 
-### 타이머 / 알람
+## 7. Everyday automation examples
 
-| 예시 | 동작 |
-|------|------|
-| `10분 타이머` / `10분 알람 맞춰줘` | 10분 타이머 설정 |
-| `1분 30초 타이머` | 90초 타이머 설정 (복합 표현 지원) |
-| `set timer for 1 hour 2 minutes` | 영어 시간 단위 지원 (hour/min/sec) |
-| `1時間 5分 タイマー` | 일본어 시간 단위 지원 (時間/分/秒) |
-| `타이머 취소` | 진행 중인 타이머 취소 |
-| `타이머 얼마 남았어?` | 잔여 시간 TTS 응답 |
+For your own files and machine, examples include creating a sample folder on the Desktop, opening `https://example.com`, or saving a report from a CSV you provide. For exact matches to supported service names such as Google, YouTube, GitHub, Gmail, or Naver, Ari can open the website in your browser when it cannot find an installed app. If an open action fails, Ari reports the error instead of claiming success.
 
-타이머 명령은 한국어·영어·일본어 시간 단위를 모두 알아듣습니다. 언어 설정과 상관없이 세 언어를 섞어 말해도 파싱됩니다.
+## 7-1. Execution, recovery, and learning
 
-## 6. 시간 예약 예시
+The original app records step outcomes so it can learn from repetitive tasks and attempt recovery. It can back up files before an overwrite and use recent failures to plan a retry. Approve optional dependencies or capabilities only when you recognize and trust them. Routine file and app tasks may stabilize sooner than GUI workflows; the original learning guide describes 0–50, 50–200, and 200+ run ranges as rough stages, not accuracy guarantees.
 
-예약 작업 기능이 처리할 수 있는 대표적인 요청 형태입니다.
+## 7-2. What to observe in the improvement loop
 
-- `5분 뒤에 알림 줘`
-- `11시에 메모장 열어줘`
-- `11시 30분에 보고서 정리해줘`
-- `매일 오전 9시에 날씨 알려줘`
-- `예약된 작업 뭐 있어?` — 스케줄 목록 조회
-- `예약 취소해줘` — 작업 ID로 취소
+After a failed plan, `ReflectionEngine` can produce a lesson and avoidance pattern for a retry. A successful first attempt can move reflection to the background and add lessons to `StrategyMemory`. Skill matching considers triggers, context tags, and semantic similarity; equivalent requests need not use identical words. Failed Python skill compilation is recorded instead of retried indefinitely under the same conditions.
 
-## 7. 자주 쓰는 자동화 예시
+## 7-3. Weekly improvement report
 
-자율 실행 엔진이나 도구 호출로 자주 처리하는 자동화 요청들입니다.
+The report lists success rates and recurring failure patterns, component activation counts, success rates when each component ran, new skill counts, completed Python compilations, and estimated tokens spent on the improvement loop. These measurements help you assess whether reuse is improving or adding overhead.
 
-- `바탕화면에 sample 폴더 만들어줘`
-- `크롬으로 https://example.com 열어줘`
-- `CSV 분석해서 저장해줘`
-- `로그 리포트 만들어줘`
+## 7-4. Reviewing a reversible sample task
 
-설치된 앱을 찾지 못했을 때 요청한 이름이 네이버·구글·유튜브·깃허브·지메일과 정확히 일치하면 기본 브라우저로 엽니다. 사이트 열기 도구가 실패하면 성공했다고 답하지 않고 실패를 알립니다.
+Try a new folder with a short Markdown report based on sample files you own. Check that the expected folder and report exist, that any verification summary matches what happened, and that a repeat run preserves the prior version before replacing an existing report.
 
-## 7-1. 자율 실행과 복구 동작
+## 8. Local TTS with CosyVoice3
 
-자율 실행 엔진은 실행 중 상태 기록, 실패 복구, 반복 작업 최적화를 함께 다룹니다.
+CosyVoice3 initializes in the background and reuses its worker. Stopping a response does not reload the model. Responses of up to 15 characters use three ODE steps, which the original project estimates can save about 200 ms. Change engine settings, not the theme, to tune quality and latency.
 
-- 단계마다 상태 변화(활성 창, URL, 새 창, 새 파일)를 기록합니다.
-- 비슷한 목표를 여러 번 수행하면 과거의 성공·실패 에피소드와 실행 정책이 다음 계획에 반영됩니다.
-- 실패한 뒤에는 ReflectionEngine이 lesson과 avoid pattern을 만들고, lesson이 충분히 모이면 같은 실행 안에서 1회 재시도 컨텍스트로 바로 다시 넣습니다.
-- 기존 문서를 덮어써야 하는 작업은 저장하기 전에 자동으로 백업을 남깁니다.
-- 실패한 뒤 플래너는 복구할 수 있는 파일과 최근의 비슷한 실패 에피소드를 참고해 다시 계획을 세울 수 있습니다.
-- 실행 도중 패키지가 없어 `ModuleNotFoundError`가 나면 자동으로 `pip install`을 시도합니다.
-  - pandas, numpy, Pillow 같은 **안전 패키지**는 TTS로 알려 주면서 바로 설치합니다.
-  - 확인되지 않은 패키지는 **사용자 확인 다이얼로그**(15초 타임아웃)에서 동의를 받은 뒤 설치합니다.
-- 파일 삭제, 레지스트리 변경, 포맷 같은 **위험 작업**이 감지되면 `SafetyChecker`가 위험 등급을 매기고, 등급에 따라 **위험 작업 확인 다이얼로그**(15초 뒤 자동 취소)를 띄웁니다. 다이얼로그에는 감지된 위험 패턴 목록과 요약이 함께 나옵니다. 파이썬 코드의 파일 삭제는 `getattr`, 동적 import, 값으로 넘긴 삭제 함수, `os.system`·`subprocess`에 준 삭제 명령까지 봅니다. 명령을 변수에 담아 넘겨도 상수로 대입된 값이면 같은 기준으로 보고, `echo`·`dir`처럼 읽기만 하는 한 줄 명령은 인수에 삭제 단어가 있어도 삭제로 보지 않습니다.
-- 오래 걸리는 자율 작업은 `AgentTaskQueue`가 백그라운드에서 우선순위대로 처리합니다. 우선순위가 높은 작업이 큐에서 먼저 나가고, 작업 하나씩 따로 취소 신호를 보낼 수 있습니다.
+- Streaming replies can begin TTS before the whole answer is ready. Edge TTS synthesizes the next sentence during playback and reuses fixed phrases. Very short sentences may be grouped to avoid repeated requests.
+- Fish Audio starts playback from the first 44.1 kHz PCM chunk. The original ElevenLabs integration starts receiving audio from `/stream` with `pcm_24000`; availability depends on the provider and account.
+- A common volume setting applies to CosyVoice3, Edge, OpenAI, OpenAI-compatible, ElevenLabs, and Fish Audio.
+- Non-audio responses are treated as errors. Ari reports playback failures once until playback next succeeds and redacts API keys in logs.
+- Wake-word listening pauses during playback and briefly afterward so Ari does not mistake its own audio for a wake word.
+- The reference WAV lookup order is listed under [First-time setup](#2-first-time-setup). If using reference audio you are authorized to use, an explicit **Reference WAV** overrides it. CosyVoice and compatible servers can also use a reference transcript.
+- Supported TTS engines can adapt delivery to the response's tone. `tts_emotion_enabled` defaults to `true` and can be turned off in TTS Settings.
 
-### 자가학습 진행도 빠른 가이드
+### Additional TTS providers
 
-- **0~50회 실행**: 아직 탐색 단계라 같은 앱이나 사이트에서도 재계획이 잦습니다. 파일·앱 제어는 비교적 빨리 안정되지만, 브라우저 GUI 작업은 성공률 편차가 큽니다.
-- **50~200회 실행**: `PlannerFeedback`, `GoalPredictor`, `EpisodeMemory`가 쌓이면서 같은 실패를 덜 반복합니다. 반복 작업에서는 스킬화와 컴파일의 이점이 슬슬 체감됩니다.
-- **200회+ 실행**: 검증된 전략을 재사용하는 비중이 커지고, `LearningMetrics`와 `RegressionGuard`로 어떤 학습 요소가 실제 성능에 기여하는지 들여다볼 수 있습니다.
-- 성공률에 대한 더 자세한 내용은 한국어 [README](../README.ko.md)를 참고하세요.
+- **OpenAI-compatible TTS:** enter the server's `/v1` URL, model, and voice. Optional extensions depend on the server and model.
+- **ElevenLabs:** use your own provider key and a voice you own or are authorized to use. The settings can load available models and voices. `eleven_v3` supports emotion tags. Plan, voice-slot, and verification limits are set by ElevenLabs.
+- **OpenAI TTS:** custom voice IDs require an approved organization.
 
-## 7-2. 자기개선 루프 관찰 포인트
+### Installing CosyVoice3
 
-자기개선 루프는 아래 지점에서 직접 눈으로 확인할 수 있습니다.
-
-- **Reflection 재시도**
-  - 첫 실행이 실패하고 lesson이 만들어지면, 같은 실행 안에서 한 번 더 시도할 수 있습니다.
-  - 이때 planner context에는 `reflection_insight`와 `avoid_patterns`가 같이 들어갑니다.
-- **Background reflection**
-  - 첫 실행이 성공하면 reflection을 백그라운드로 미뤄 두기 때문에 응답이 늦어지지 않습니다.
-  - 여기서 나온 lesson은 `StrategyMemory`에 반영되어 다음번 비슷한 목표에 쓰입니다.
-- **스킬 매칭 품질**
-  - 스킬을 찾을 때 trigger pattern과 context tag뿐 아니라 goal embedding 유사도까지 봅니다.
-  - 덕분에 “크롬 열어줘”와 “크롬 브라우저 실행”처럼 표현만 다른 요청도 같은 스킬로 이어집니다.
-- **컴파일 실패 추적**
-  - Python 컴파일에 실패한 스킬은 실패 플래그를 남겨 두고, 같은 조건에서 무한정 다시 시도하지 않습니다.
-
-## 7-3. 주간 자기개선 리포트에서 볼 수 있는 항목
-
-주간 리포트에는 성공률과 반복 실패 패턴 외에 자기개선 루프 자체의 활동도 담깁니다.
-
-- 학습 컴포넌트별 활성화 횟수
-- 해당 컴포넌트가 활성화된 실행의 최근 성공률
-- 최근 기간 신규 스킬 생성 수
-- 최근 기간 Python 컴파일 완료 수
-- 자기개선 루프 LLM 호출의 추정 토큰 사용량
-
-반복 작업 자동화가 실제로 학습되고 있는지, reflection이나 skill optimization 비용이 과하지는 않은지 빠르게 가늠할 때 유용합니다.
-
-## 7-4. 고강도 자율성 점검 명령 예시
-
-조건을 잔뜩 붙인 아래 같은 명령 하나로 템플릿 처리와 복구 동작을 한꺼번에 점검할 수 있습니다.
-
-```text
-바탕화면에 "Ari autonomy final audit" 폴더를 만들고, 현재 열린 창 제목들을 수집해서
-브라우저 관련 창과 일반 앱 창으로 분류한 markdown 보고서를 summary.md로 저장해줘.
-브라우저 창은 서비스 기준으로 묶고 탭 수를 추정해서 같이 적어줘.
-같은 이름 파일이 이미 있으면 자동 백업하고 안전하게 덮어써줘.
-끝나면 어떤 전략을 선택했고 무엇을 검증했는지도 5줄 이내로 짧게 써줘.
-```
-
-검증 포인트:
-- 폴더 생성 여부 (`Desktop/Ari autonomy final audit`)
-- 보고서 파일 생성 여부 (`summary.md`)
-- 보고서 섹션: 브라우저 분류 / 일반 앱 분류 / 탭 추정 / 백업 및 덮어쓰기
-- 같은 파일명 재실행 시 백업 이력 증가 여부
-
-## 8. 로컬 TTS (CosyVoice3) 사용 시
-
-CosyVoice3를 쓰면 로컬에서 꽤 안정적인 TTS 파이프라인을 꾸릴 수 있습니다.
-
-- `CosyVoice3`의 초기 로드는 백그라운드에서 진행됩니다.
-- 응답을 중단해도 CosyVoice 모델을 다시 불러오지 않습니다. 로컬 TTS 준비 중에도 첫 발화가 실패하지 않고, 이때 게임 모드를 켜도 화면이 멈추지 않으며, 재준비 실패 뒤 발화가 매번 늦어지지 않습니다.
-- 모델 워커를 재사용하기 때문에 첫 실행 이후의 반복 호출이 더 안정적입니다.
-- 15자 이하의 짧은 응답은 ODE 3스텝으로 자동 전환되어 약 200ms 빨라집니다.
-- TTS 품질이나 지연을 조절하려면 엔진 설정을 손보면 됩니다. 테마 변경과는 별개입니다.
-- 텍스트 채팅 UI에서는 스트리밍 도중 문장 경계가 잡히면, 응답이 다 끝나기 전에도 TTS가 먼저 시작될 수 있습니다.
-- Edge TTS는 문장을 나누어 합성과 재생을 이어 갑니다. 뒤 문장을 합성하는 동안 준비된 앞 문장을 재생하며, 자주 쓰는 고정 문구는 준비된 음성을 재사용합니다.
-- Fish Audio와 ElevenLabs는 음성을 모두 받은 뒤가 아니라 첫 오디오 조각을 받으면 재생을 시작합니다. Fish Audio는 PCM 44.1 kHz를, ElevenLabs는 `/stream`과 `pcm_24000`을 사용하며 무료 요금제에서도 스트리밍 재생을 쓸 수 있습니다.
-- 공통 재생 볼륨 배율은 CosyVoice3, Edge, OpenAI, OpenAI 호환, ElevenLabs, Fish Audio에 적용됩니다.
-- TTS가 오디오가 아닌 응답을 반환하면 재생하지 않고 오류로 처리합니다. 재생 실패는 취소가 아닌 경우 말풍선으로 한 번 알리고, 재생이 성공하기 전까지 같은 실패 안내를 반복하지 않습니다. 오류 로그에는 API 키를 가려 기록합니다.
-- 앞 문장이 너무 짧으면 따로 읽지 않고 다음 문장과 묶어서 재생해, 불필요한 합성 호출을 줄입니다.
-- 웨이크워드 대기는 TTS가 재생되는 동안은 물론 재생 직후 짧은 보호 구간에도 잠시 멈춥니다. 스피커에서 나온 소리를 호출어로 잘못 듣는 일을 줄이기 위해서입니다.
-- `reference.wav` 경로 우선순위는 다음과 같습니다.
-  소스/테스트 실행: `VoiceCommand/.ari_runtime/reference.wav` → `VoiceCommand/reference.wav`
-  빌드된 exe 실행: `%AppData%/Ari/reference.wav` → 번들된 `reference.wav`
-- 설정의 **보이스 클로닝 → 참조 WAV 파일**에 경로를 지정하면 위 기본 경로보다 우선합니다. 참조 대본은 CosyVoice와 OpenAI 호환 서버에서 함께 사용합니다.
-- 지원되는 TTS 엔진은 응답 감정에 맞춰 말투를 조정할 수 있습니다. 설정 → `TTS 설정`에서 **TTS 감정 조절**을 끌 수 있으며, `tts_emotion_enabled`의 기본값은 `true`입니다.
-
-### 추가 TTS 제공자
-
-- **OpenAI 호환 TTS**는 서버의 `/v1` 주소, 모델, 목소리를 입력합니다. 참조 음성 복제와 감정 지시문은 서버·모델이 해당 확장 필드를 지원할 때 사용할 수 있습니다.
-- **ElevenLabs**는 설정에서 모델과 음성을 불러올 수 있습니다. `eleven_v3`는 감정 태그를 사용하고, 음성 복제는 참조 WAV 업로드로 생성합니다. 복제 기능은 계정 요금제와 음성 슬롯 제한을 따릅니다. 결과에 추가 인증이 필요하면 설정 화면에서 안내합니다.
-- **OpenAI TTS**의 커스텀 보이스 ID는 승인된 조직에서만 사용할 수 있습니다.
-
-### CosyVoice3 설치
-
-```bash
-# 대화형 설치 (기본 경로: %USERPROFILE%\CosyVoice)
+```bat
 .venv\Scripts\python.exe install_cosyvoice.py
-
-# 경로 직접 지정
 .venv\Scripts\python.exe install_cosyvoice.py --dir "D:\MyApps\CosyVoice"
 ```
 
-CosyVoice3 설치에는 64비트 Python 3.10 또는 3.11이 필요합니다. CosyVoice가 쓰는 일부 패키지가 Windows에서 이 두 버전용으로만 배포되므로 3.12 이상은 쓸 수 없습니다.
-설치 스크립트가 CosyVoice 의존성을 `.venv-tts`에 알아서 설치합니다.
+The default install location is `%USERPROFILE%\CosyVoice`. Windows requires 64-bit Python 3.10 or 3.11 for these dependencies; Python 3.12 or newer does not work for this installer. You can install a compatible version alongside existing Python installations. The installer creates `.venv-tts` and installs dependencies there. The UI installer checks the Python launcher, PATH, and standard installation folders, preferring 3.11 to 3.10.
 
-더 간단하게 하려면 설정창의 **TTS 설정 → 로컬 설치 → CosyVoice 설치** 버튼을 쓰면 됩니다. 설치 버튼은 `py` 런처, PATH, 표준 설치 폴더에서 Python을 찾아 3.11, 3.10 순으로 선택합니다.
+Alternatively use **TTS Settings → Local Install → Install CosyVoice**. Then pick **Local (CosyVoice3)** as the TTS engine and configure or auto-detect the installation folder.
 
-Python 3.12나 3.14 등 다른 버전만 있으면 설치를 시작하지 않고 필요한 버전을 안내합니다. 기존 Python을 삭제할 필요 없이 3.10 또는 3.11을 추가로 설치하면 됩니다.
-설치를 마쳤다면 설정창 → **TTS 설정 → TTS 엔진 선택 → 로컬 (CosyVoice3)** 을 고르고,
-**CosyVoice 설치 경로 (비워두면 자동 감지):** 란에 설치 경로를 적거나 자동 감지 버튼을 누르세요.
+## 9. Running Ollama locally
 
-## 9. Ollama 로컬 LLM 사용 시
+1. Install through **TTS Settings → Local Install → Install Ollama / Download Model**, or use the official [Ollama installer](https://ollama.com).
+2. If you did not use the app installer, download a model with `ollama pull llama3.2` or `ollama pull qwen2.5`.
+3. In **AI Settings**, select **Ollama (Local LLM)** and enter the model ID, such as `qwen2.5`.
+4. Leave the default endpoint `http://localhost:11434/v1` unless your installation uses a different one.
+5. Save. Model download requires connectivity; local inference does not require a remote API key.
 
-Ollama를 쓰면 인터넷 연결이나 API 비용 없이 로컬에서 LLM을 돌릴 수 있습니다.
+The script also supports `.venv\Scripts\python.exe install_ollama.py --models llama3.2:3b qwen3:4b`. Recommended hardware: at least 8 GB RAM and optionally a GPU with at least 4 GB VRAM.
 
-1. 설정창 → **TTS 설정 → 로컬 설치 → Ollama 설치/모델 받기** 버튼으로 설치하거나,
-   [https://ollama.com](https://ollama.com) 에서 직접 설치합니다.
-2. 설정창 설치 버튼을 쓰지 않았다면 터미널에서 모델을 다운로드합니다.
+## 10. NVIDIA NIM
 
-   ```bash
-   ollama pull llama3.2      # 4GB, 범용
-   ollama pull qwen2.5       # 5GB, 한국어 강함 (권장)
-   ```
+1. Obtain an `nvapi-...` API key from [NVIDIA Build](https://build.nvidia.com).
+2. Select **NVIDIA NIM** in AI Settings, enter the key, and save.
+3. The default model is `nvidia/nemotron-3-ultra-550b-a55b`. To use another model, enter the exact model ID from the NIM catalog.
+4. For models such as the Nemotron 3 family, Ari requests that reasoning traces be disabled so they do not appear in chat or speech.
 
-3. 설정창 → **AI 설정 → 제공자 선택 → "Ollama (로컬 LLM)"** 을 선택합니다.
-4. 모델명을 입력하고 저장합니다 (예: `qwen2.5`).
-5. Ollama 서버 주소는 기본값 `http://localhost:11434/v1` 을 유지하거나 변경합니다.
+## 10-1. Adding an OpenAI-compatible provider
 
-스크립트로 설치하려면:
+Use **AI Settings → Custom OpenAI-Compatible Providers → Add Provider** for servers such as LM Studio, vLLM, or an internal gateway you trust. Enter a label and base URL (for example, `http://localhost:1234/v1`). Use HTTP or HTTPS and omit credentials, query strings, and fragments from the URL. For remote servers, prefer HTTPS.
 
-```bash
-.venv\Scripts\python.exe install_ollama.py
-.venv\Scripts\python.exe install_ollama.py --models llama3.2:3b qwen3:4b
-```
+Set the model and API key and use **Validate** to test the connection. Leave the key blank only for a local server that does not require one. The provider becomes available for the default, planning, and execution roles. Changes apply in the background to the next conversation.
 
-권장 사양은 RAM 8GB+, GPU VRAM 4GB+(선택)입니다.
+Keys are encrypted rather than written to the settings JSON. Removing a provider removes its key and resets the default provider to Groq or the planning/execution role to **Same as default** where applicable. **Remove unused API keys** deletes orphaned keys after confirmation. See [Credential Storage](./CREDENTIALS.md).
 
-## 10. NVIDIA NIM 사용 시
+## 11. Voice memory commands
 
-1. `https://build.nvidia.com` 에서 `nvapi-...` 형식의 API 키를 발급받습니다.
-2. 설정창 → **AI 설정** 탭에서 제공자를 **NVIDIA NIM** 으로 바꿉니다.
-3. API 키를 넣고 저장합니다.
-4. 모델 이름을 비워 두면 `nvidia/nemotron-3-ultra-550b-a55b` 가 기본값으로 쓰입니다.
-   다른 모델을 쓰려면 NIM 카탈로그에서 모델 ID를 복사해 직접 넣으세요.
-5. Nemotron 3 계열처럼 추론 과정을 출력하는 모델은 Ari가 추론 모드를 꺼서 요청합니다.
-   추론 문장이 답변이나 음성에 섞여 나오지 않습니다.
+Ask what work you do often, what you said last time, which skills are available, or what Ari knows about you. You can ask to disable a skill, clean up low-confidence memory, explicitly remember a non-sensitive preference, or forget a stored preference. Ari identifies the scope of matching records and asks for confirmation before deleting.
 
-## 10-1. OpenAI 호환 제공자 직접 추가
+Memory search includes facts, conversations, and daily summaries across supported languages. External tool results do not automatically rewrite saved memory. Forgetting a fact also updates the index and removes matching conversation excerpts, summaries, and preference values. English alphanumeric values are matched on word boundaries, and single-character values remove only the fact. If cleanup fails, Ari retains the original record so you can retry. Rebuilding the index preserves conversations and daily summaries. User statistics are stored in `user_context.json`; the original `user_profile.json` is read for migration.
 
-LM Studio, vLLM, 사내 게이트웨이처럼 OpenAI 호환 API를 제공하는 서버라면 목록에 없어도 제공자로 쓸 수 있습니다.
+Fact and preference suggestions are not saved automatically. Review them in **Text Chat → Memory → Suggestions**. `fact_extraction_suggestions_enabled` defaults to `true` and can be turned off under **AI Settings**.
 
-1. 설정창 → **AI 설정** 탭의 **사용자 지정 OpenAI 호환 제공자**에서 **제공자 추가**를 누릅니다.
-2. 표시 이름과 기본 URL(예: `http://localhost:1234/v1`)을 입력하고 저장합니다.
-   기본 URL은 `http://` 또는 `https://`로 시작해야 하며, 주소 안에 계정 정보나 `?`, `#`을 넣을 수 없습니다.
-3. 제공자별 설정 목록에 새 항목이 생기면 기본 모델과 API 키를 넣고 **검증**으로 연결을 확인합니다. 키가 필요 없는 로컬 서버는 키 칸을 비워 둬도 됩니다.
-4. 추가한 제공자는 기본 제공자와 계획·실행 역할 제공자 목록에 함께 나타납니다. 저장하면 앱 재시작 없이 다음 대화부터 적용됩니다. 재구성은 백그라운드에서 진행돼 설정 창이 멈추지 않습니다.
+## 12. Language and internationalization
 
-키는 설정 파일이 아니라 암호화 저장소에 보관됩니다(`docs/CREDENTIALS.md` 참고).
-제공자를 삭제하면 저장된 키도 함께 지워지고, 그 제공자를 쓰던 선택은 기본 제공자는 Groq로, 계획·실행 역할은 "기본 제공자와 동일"로 돌아갑니다. 설정 파일 복구 등으로 제공자 없이 키만 남으면 같은 화면에 **쓰지 않는 API 키 N개 삭제** 버튼이 나타나며, 확인 뒤 한 번에 지웁니다.
+In **Device Settings → Language**, choose a language and save; UI and voice changes take effect on the next start. The original interface's translations include English, Korean, and Japanese. Language selection also affects the system and planning prompts and the default Edge TTS voice. Structured summary templates can still use canonical Korean labels internally. The separate Ari Preview offers Hindi and English.
 
-## 11. 음성 메모리 명령
+### Maintaining translations
 
-학습한 패턴과 기억은 음성 명령으로 들여다보거나 정리할 수 있습니다.
+1. Wrap user-facing strings in `_()` inside functions or methods.
+2. Update `VoiceCommand/i18n/locales/ko|en|ja/LC_MESSAGES/ari.po`.
+3. Use `VoiceCommand/scripts/extract_strings.py` to check for missing strings.
+4. Run `VoiceCommand/scripts/compile_po.py` to rebuild the `.mo` catalogs.
 
-| 예시 | 동작 |
-|------|------|
-| `내가 자주 하는 작업 뭐야?` | 자주 요청하는 작업 유형 TTS 출력 |
-| `저번에 내가 뭐라고 했어?` | 대화 기록 FTS 검색 결과 TTS |
-| `내 스킬 목록 보여줘` | 자동 추출된 스킬 목록 TTS |
-| `이 스킬 삭제해줘` | 첫 번째 스킬 비활성화 |
-| `메모리 정리해줘` | 저신뢰 FACT 제거·대화 압축·전략 정리 즉시 실행 |
-| `나에 대해 뭐 알아?` | 사용자 프로파일 + 주요 사실 요약 TTS |
-| `내가 매운 음식을 좋아한다고 기억해` | 요청한 사실을 기억에 추가 (민감한 내용은 거절) |
-| `매운 음식을 좋아한다는 사실 잊어줘` | 일치하는 기억을 찾아 삭제 범위를 알리고, 확인하면 삭제 |
+## 13. Plugins
 
-기억 검색은 한국어·일본어를 포함해 사실, 대화, 생성된 일일 요약을 찾을 수 있고 관련 사실을
-현재 요청에 맞춰 답변 문맥에 넣습니다. 외부 도구가 가져온 결과 자체가 기억을 자동으로 바꾸지는
-않습니다.
+The original app discovers single Python files and ZIP plugins in `%AppData%\Ari\plugins`. It asks for permission before running an unfamiliar file and automatically reloads only an unchanged approved file. View status under **Settings → Extensions**. Plugins run with Ari's permissions and are not sandboxed by default, so approve only code you trust. The marketplace distributes ZIP packages separately from the main repository.
 
-사실을 잊으면 검색 색인, 그 값이 담긴 대화 기록과 일일 요약, 그 값과 같은 선호 값도 함께 지웁니다. 영문·숫자
-값은 단어 단위로 맞는 대화만 지우고, 값이 한 글자뿐이면 사실만 지웁니다. 일부 삭제가 실패하면 원본 기억이 남으므로 같은 요청으로 다시 시도할 수 있습니다. 시작할 때 검색 색인을 저장된 사실·선호 기준으로 맞추고, 색인을 다시 만들어도 대화와 일일 요약은 보존합니다. 프로필 통계(전문 분야, 응답 스타일, 활동 시간대, 자주 쓰는 목표)는 `user_context.json`에 함께 저장하며, 예전 `user_profile.json`은 처음 한 번 읽어 오기만 하고 고치지 않습니다.
+Plugin hot reload is off by default. If you enable it under **Agent → Developer Settings**, it starts on the next launch. Plugins can add menu items, register voice commands, and control menu visibility. `PLUGIN_INFO` must declare `"api_version": "1.0"`. See the [Plugin Guide](./PLUGIN_GUIDE.md) for the original extension API.
 
-대화가 끝난 뒤 사실·선호 후보를 제안할 수 있지만, 후보가 자동으로 기억에 저장되지는
-않습니다. 텍스트 채팅의 기억 패널 → `제안`에서 확인한 뒤 승인하거나 거절하세요.
-`fact_extraction_suggestions_enabled`는 기본값 `true`이며 설정 → `AI 설정`에서 끌 수
-있습니다.
+## 14. Advanced settings in `ari_settings.json`
 
-## 12. 언어 및 국제화 (i18n)
+Source runs use `VoiceCommand/.ari_runtime/ari_settings.json`; the built executable uses `%AppData%\Ari\ari_settings.json`. See `VoiceCommand/ari_settings.template.json` for defaults.
 
-Ari는 한국어 외에도 **영어(English)**와 **일본어(日本語)**를 지원합니다.
+Unreadable or corrupted settings can fall back to defaults, with an encrypted backup named `ari_settings.pre-secrets.<fingerprint>.dpapi` for corrupt input. Ari retries when access recovers. Writes replace the destination atomically. Symlinks are followed and preserved; replacing a file breaks its hard links. Manage access at the folder level rather than relying on file ACLs surviving replacement.
 
-1. 설정창 → **장치 설정** 탭 아래쪽 **언어 설정** 섹션에서 원하는 언어를 고릅니다.
-2. **저장** 버튼을 누르면 설정이 반영되고, 다음 시작부터 인터페이스와 음성이 그 언어로 바뀝니다.
-3. 언어를 바꾸면 이런 점이 달라집니다.
-   - UI 텍스트(메뉴, 설정, 채팅창)에 번역이 적용됩니다.
-   - LLM 지시문(System Prompt)이 해당 언어에 맞게 조정됩니다.
-   - Edge TTS를 쓸 때 그 언어의 기본 음성으로 자동 매핑됩니다.
-   - 플래너 프롬프트(실행 계획 생성)도 함께 조정됩니다.
-   - 기본 요약 템플릿의 구조화된 결과에는 일관된 한국어 섹션 라벨을 사용합니다.
+API keys and bot tokens are kept outside JSON. Enter them via Settings or supported environment variables. Any plaintext credentials in `ari_settings.json` are removed on save. See [Credential Storage](./CREDENTIALS.md).
 
-### i18n 유지보수 메모
+### LLM response cache
 
-개발하면서 사용자에게 보이는 문자열을 넣거나 고쳤다면 아래 순서를 따르시면 됩니다.
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `agent_response_cache_ttl` | `600` | Maximum cached response age in seconds. |
+| `agent_response_cache_max_size` | `50` | Maximum number of entries; the oldest are dropped first. |
 
-1. 사용자에게 보이는 문자열은 함수나 메서드 안에서 `_()` 로 감쌉니다.
-2. `VoiceCommand/i18n/locales/ko|en|ja/LC_MESSAGES/ari.po` 세 파일을 함께 갱신합니다.
-3. 필요하면 `VoiceCommand/scripts/extract_strings.py` 로 빠진 문자열이 없는지 봅니다.
-4. 마지막으로 `VoiceCommand/scripts/compile_po.py` 를 실행해 `.mo` 파일을 다시 만듭니다.
+A TTL of zero or less resets to 600 seconds. Use a very low value such as 1 if you want to effectively disable reuse.
 
-## 13. 플러그인 확장
+### LLM request timeouts
 
-플러그인을 쓰면 앱 동작을 직접 늘릴 수 있습니다.
+Defaults: `llm_timeout_chat_seconds=30`, `llm_timeout_planner_seconds=90`, and `llm_timeout_local_seconds=120`. Edit these directly in runtime settings. If a request times out, Ari can try a configured fallback or report a connection problem.
 
-사용자 플러그인은 `%AppData%\Ari\plugins` 폴더에 단일 Python 파일이나 ZIP 패키지로 넣습니다.
-앱은 시작할 때 플러그인을 검색하고, 처음 보는 파일은 실행 전에 동의를 받습니다. 승인한 파일과
-내용이 같을 때만 다음 실행부터 자동으로 로드됩니다. 설정창 `확장` 탭에서 목록과 로드 상태를
-볼 수 있습니다.
-승인한 플러그인은 격리되지 않고 Ari와 같은 권한으로 실행되므로, 출처를 믿을 수 있는 파일만 승인해 주세요.
-같은 탭의 마켓플레이스 섹션에서 플러그인을 검색해 바로 설치할 수도 있습니다.
-메인 저장소는 기본 플러그인을 함께 담지 않습니다. 플러그인은 마켓플레이스 ZIP으로 따로 배포하고, 사용자가 런타임 플러그인 폴더에 직접 넣는 방식이 기준입니다.
+### Follow-up model calls after tool results
 
-플러그인 핫 리로드는 기본적으로 꺼져 있습니다. 설정 → `에이전트` → `개발자 설정`에서
-**플러그인 핫 리로드 사용**을 켜면 다음 앱 시작부터 적용됩니다. 상세 동작은
-[플러그인 가이드](./PLUGIN_GUIDE.md)를 참고하세요.
+`tool_followup_policy_enabled` defaults to `true`. Ari can respond from a complete result without an additional model call for simple tasks such as setting a timer. Switch the key to `false` to disable this behavior. There is no separate UI control.
 
-플러그인에서 쓸 수 있는 훅:
+### Immediate acknowledgments and connection warm-up
 
-| 훅 | 설명 |
-|----|------|
-| `context.register_menu_action(label, callback)` | 트레이·캐릭터 우클릭 메뉴 항목 추가 |
-| `context.register_command(BaseCommand)` | 음성 명령 동적 등록 |
-| `context.register_tool(schema, handler)` | LLM tool calling 확장 |
-| `context.run_sandboxed(code, timeout=15)` | 별도 Python 프로세스 격리 실행 |
-| `context.set_character_menu_enabled(bool)` | 캐릭터 우클릭 메뉴 표시 여부 제어 |
+If a tool, agent task, or web search is likely and the first reply takes longer than 0.7 seconds, Ari shows or speaks one short acknowledgment. It stops when the response is canceled. The provider connection can be warmed on the wake word or voice shortcut at most once every five minutes; warm-up failure does not stop the conversation. Both `instant_ack_enabled` and `llm_prewarm_enabled` default to `true`.
 
-`PLUGIN_INFO`에 `"api_version": "1.0"` 선언은 빠뜨리면 안 됩니다.
-자세한 작성 방법은 [플러그인 가이드](./PLUGIN_GUIDE.md)를 참고하세요.
+### Telegram integration (original app only)
 
-## 14. 고급 설정 키 (`ari_settings.json`)
-
-아래 키는 소스 실행이라면 `VoiceCommand/.ari_runtime/ari_settings.json`, 빌드된 exe라면 `%AppData%\Ari\ari_settings.json`에서 직접 고칠 수 있습니다. 초기값은 `VoiceCommand/ari_settings.template.json`을 참고하세요.
-
-> 설정 파일이 손상돼 읽을 수 없으면 손상본을 암호화한 `ari_settings.pre-secrets.<지문>.dpapi`로 남기고 기본값으로 시작합니다. 시작할 때 파일에 접근하지 못해 기본값을 쓰고 있었다면, 접근이 회복된 뒤 설정을 다시 읽습니다.
-
-> 설정과 기록 파일은 임시 파일에 쓴 뒤 원래 파일과 바꾸는 방식으로 저장합니다. 파일을 심볼릭 링크로 두면 링크는 그대로 두고 가리키는 파일을 바꿉니다. 하드 링크는 저장할 때 끊기고, 파일에 따로 지정한 권한(ACL)은 새 파일로 이어지지 않으니 권한은 폴더에 지정하세요.
->
-> API 키와 봇 토큰 같은 인증값은 이 파일에 저장되지 않습니다. 같은 폴더의 암호화 저장소에 따로 보관하며, 설정 창이나 환경변수로 넣습니다. `ari_settings.json`에 직접 적어도 저장 시점에 지워집니다. 자세한 내용은 [API 키 보관](./CREDENTIALS.md)을 참고하세요.
-
-### LLM 응답 캐시
-
-| 키 | 기본값 | 설명 |
-|----|--------|------|
-| `agent_response_cache_ttl` | `600` | 응답 캐시 유효 시간(초). 같은 요청이면 이 시간 안에는 이전 LLM 호출 결과를 재사용합니다. |
-| `agent_response_cache_max_size` | `50` | 캐시에 담을 최대 항목 수. 넘치면 가장 오래된 항목부터 밀려납니다. |
-
-TTL을 `0` 이하로 두면 기본값인 600초가 적용됩니다. 캐시를 사실상 끄고 싶다면 `agent_response_cache_ttl`을 아주 낮게(예: `1`) 잡으세요.
-
-### LLM 요청 제한 시간
-
-LLM 요청 기본 제한 시간은 `llm_timeout_chat_seconds=30`, `llm_timeout_planner_seconds=90`,
-`llm_timeout_local_seconds=120`(초)입니다. 이 키들은 설정 화면에 없으며 런타임 설정 파일에서
-조정할 수 있습니다. 연결이 시간 안에 응답하지 않으면 설정된 대체 제공자를 시도하거나 연결 오류를 알립니다.
-
-### 도구 결과 후속 호출
-
-`tool_followup_policy_enabled`는 기본값 `true`입니다. 타이머 설정, 앱 실행, 스크린샷처럼
-간단한 작업의 결과가 충분하면 추가 LLM 호출 없이 바로 응답할 수 있습니다. 이 동작을
-끄려면 위 런타임 설정 파일에서 값을 `false`로 바꾸세요. 별도의 설정 화면 항목은 없습니다.
-
-### 즉시 반응 문구와 연결 예열
-
-도구 호출·에이전트 작업·웹 검색이 예상되는 요청에서 첫 응답이 0.7초 안에 오지 않으면, 짧은 반응 문구를
-한 번 먼저 들려줍니다. 준비된 음성이 없으면 말풍선만 표시하고, 응답을 중단하면 함께 멈춥니다.
-웨이크워드를 인식하거나 음성 단축키를 누르는 순간에는 현재 LLM 제공자 연결을 미리 열어 둡니다.
-5분 안에 이미 예열했다면 다시 하지 않으며, 실패해도 대화에는 영향이 없습니다.
-`instant_ack_enabled`, `llm_prewarm_enabled`의 기본값은 `true`이며 런타임 설정 파일에서 끌 수 있습니다.
-
-### Telegram 원격 명령
-
-아래 값을 채우면 허용된 Telegram 채팅에서 Ari에게 명령을 보낼 수 있습니다. 기본값은 비활성화이고, 허용 목록에 없는 `chat_id`는 처리하지 않고 로그만 남깁니다.
-
-`telegram_bot_token`은 인증값이라 `ari_settings.json`이 아니라 암호화 저장소에 보관합니다. 설정 창에서 입력하거나 `ARI_TELEGRAM_BOT_TOKEN` 환경변수로 넣으세요. 나머지 키는 `ari_settings.json`에서 직접 고칠 수 있습니다.
-
-| 키 | 기본값 | 설명 |
-|----|--------|------|
-| `telegram_enabled` | `false` | Telegram long-polling 브리지 활성화 여부 |
-| `telegram_bot_token` | `""` | BotFather에서 발급한 봇 토큰. 암호화 저장소 또는 `ARI_TELEGRAM_BOT_TOKEN`에 보관 |
-| `telegram_allowed_chat_ids` | `[]` | 명령을 허용할 chat_id 목록. 문자열과 숫자 모두 가능 |
-| `telegram_poll_timeout_seconds` | `25` | getUpdates long-polling timeout |
-
-받은 명령은 로컬 텍스트 UI와 똑같은 흐름을 탑니다. 그래서 기존의 도구 실행, 안전 확인, 메모리 기록, 스트리밍 콜백이 그대로 쓰입니다.
-
-사진은 그 요청에서 스크린샷·이미지 생성 도구가 실제로 만들어 낸 파일만 전송합니다. 응답 본문에 로컬 이미지 경로가 적혀 있어도 그것만으로는 전송하지 않습니다.
-
-Telegram 메시지 한 건의 상한은 4096자입니다. 최종 응답이 이보다 길면 잘리지 않고 4096자 단위로 나뉘어 순서대로 전달됩니다.
+The optional Telegram bridge is disabled by default (`telegram_enabled=false`). The original app ignores chats outside its allowlist (`telegram_allowed_chat_ids=[]`), keeps `telegram_bot_token` in the credential store rather than JSON, and uses a 25-second polling timeout (`telegram_poll_timeout_seconds`). Leave this integration off if you do not need or administer it. Requests permitted by the original integration use the same confirmation, memory, and streaming flow as text chat. It sends only images actually generated by the current request, not arbitrary paths written in a response. Messages longer than 4,096 characters are split and delivered in order.

@@ -1,180 +1,127 @@
-# 로컬 판정 자원 배포 기록
+# Local Decision Resource Deployment Record
 
-## 직접 처리 표현 보강 (#139)
+The measurements below are historical results recorded by the original release authors. An English documentation update does not repeat or independently verify them.
 
-현재 시각·실행 중인 앱·스크린샷·음량 4개 도구에 대상 수식어("시스템 출력 음량을")와
-목적 절("회의 내용을 적어두려고")이 붙은 표현 family 8개(도구당 2개, ko/en/ja)를 학습
-자료에 더했다. 새 family는 라벨 안에서 이름순 맨 뒤에 오도록 배치해 기존 family의 분할
-배정은 0건 바뀌었고, 빈 기록에서의 배정도 기록과 같다. 새 family 2개는 시험 분할로
-갔다(시험 행 7,217 → 7,293). 같은 설정(`--augment`, 160 epoch, 8,192 버킷)으로 다시
-학습했고 임계값 0.92와 margin 0.30은 그대로다.
+## Improved coverage for direct requests (#139)
 
-같은 시험 자료(7,293행)에서 직전 모델과 비교한 결과다.
+Eight expression families (two per tool, with Korean, English, and Japanese variants) added target modifiers such as “system output volume” and purpose clauses such as “so I can take meeting notes.” The four tools are current time, running apps, screenshots, and volume. The new family names sort after existing ones within each label. No existing split assignment changed, including when reconstructed from an empty record. Two new families went to test (7,217 to 7,293 rows). Training still used `--augment`, 160 epochs, and 8,192 buckets; the threshold remained 0.92 and the margin 0.30.
 
-| 항목 | 직전 모델 | 이번 모델 |
-| --- | ---: | ---: |
-| 직접 처리 선택 | 343 (ko 121 / en 93 / ja 129) | 362 (ko 124 / en 108 / ja 130) |
-| 오선택 | 0 | 0 |
-| 정확도 | 0.8201 | 0.8180 |
+| Metric (same 7,293-row test set) | Previous model | Updated model |
+|---|---:|---:|
+| Direct selections | 343 (ko 121 / en 93 / ja 129) | 362 (ko 124 / en 108 / ja 130) |
+| Incorrect selections | 0 | 0 |
+| Accuracy | 0.8201 | 0.8180 |
 | ECE | 0.0524 | 0.0505 |
-| 텍스트 확인 직접 처리 (1,137행) | 35 | 42 |
+| Direct selections in text acceptance (1,137 rows) | 35 | 42 |
 
-예비 파티션(369행, 측정 전용)은 정확도 0.6206 → 0.6179(1행 차이), 직접 처리 4건과
-오선택 0건은 같다.
+The 369-row measurement-only reserve set moved from 0.6206 to 0.6179 accuracy, a one-row difference. Four direct decisions and zero incorrect selections in this comparison were unchanged.
 
-## 이전 배포 판정
+## Previous release assessment
 
-구어체와 받아쓰기 오류 변형을 한국어에만 적용하던 생성기를 영어와 일본어까지
-넓힌 뒤 증강 자료로 가중치를 새로 생성해 `VoiceCommand/resources/decision/`에
-반영했다. 임계값 0.92와 margin 0.30은 바꾸지 않았다.
+The variant generator was extended from Korean alone to English and Japanese. The authors regenerated the augmented weights in `VoiceCommand/resources/decision/`. Threshold 0.92 and margin 0.30 were unchanged.
 
-아래 수치는 이 기록을 작성하면서 직접 실행한 결과다.
+### Test partition (n=7,217)
 
-### 시험 파티션 (n=7,217)
+| Gate | Selected | Coverage | Selective accuracy | False direct | Unknown selected incorrectly |
+|---|---:|---:|---:|---:|---:|
+| None | 3,780 | 0.5238 | 1.0000 | 0 | 0 |
+| Existing rules | 3,559 | 0.4931 | 1.0000 | 0 | 0 |
+| Direct execution policy | 3,556 | 0.4927 | 1.0000 | 0 | 0 |
 
-| 게이트 | selected | coverage | selective accuracy | false_direct | unknown 오선택 |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| 없음 | 3,780 | 0.5238 | 1.0000 | 0 | 0 |
-| 기존 규칙 | 3,559 | 0.4931 | 1.0000 | 0 | 0 |
-| 직접 실행 정책 | 3,556 | 0.4927 | 1.0000 | 0 | 0 |
+Accuracy was 0.8182, ECE 0.0524, and Brier score 0.2438. Language counts changed from 2,748 Korean, 391 English, and 412 Japanese to 2,607 Korean, 2,095 English, and 2,515 Japanese. English and Japanese grew by approximately five to six times and contain generated variants, so per-language comparisons with the preceding release are not like-for-like on this partition. Use the reserve partition instead.
 
-정확도 0.8182, ECE 0.0524, Brier 0.2438.
+Compared with the preceding release, aggregate accuracy moved from 0.8082 to 0.8182 (+0.99 percentage points) and direct execution coverage from 0.4647 to 0.4927 (+2.80 points). ECE worsened by 0.0054, from 0.0470 to 0.0524. The false-direct count remained zero at every gate.
 
-언어별 시험 행 수가 한국어 2,748 / 영어 391 / 일본어 412에서
-한국어 2,607 / 영어 2,095 / 일본어 2,515로 바뀌었다. 영어와 일본어 시험 자료가
-약 5~6배로 늘고 생성 변형을 포함하므로 직전 배포본과 언어별 정확도를 직접
-비교할 수 없다. 공정한 비교는 아래 예비 파티션으로 한다.
+### Reserve partition (n=369; 123 per language)
 
-직전 배포본과 비교하면 전체 정확도가 0.8082에서 0.8182로 0.99%p, 직접 실행 정책
-coverage가 0.4647에서 0.4927으로 2.80%p 올랐다. ECE는 0.0470에서 0.0524로
-0.0054 나빠졌다. false_direct_count는 모든 게이트에서 0을 유지했다.
+| Metric | Previous release | Updated release |
+|---|---:|---:|
+| Accuracy | 0.5772 | 0.6206 |
+| Korean | 0.6423 | 0.6504 |
+| English | 0.5772 | 0.6585 |
+| Japanese | 0.5122 | 0.5528 |
+| Direct execution coverage | 0.1301 | 0.1491 |
+| False direct | 3 | 4 |
 
-### 예비 파티션 (n=369, 언어별 123)
+Accuracy improved for all three languages but there was one additional false-direct prediction.
 
-학습에서 격리한 자료이므로 직전 배포본과 같은 조건으로 비교할 수 있다.
+| Input (translated or glossed where necessary) | Expected | Predicted | Confidence |
+|---|---|---|---:|
+| Close the Chrome window | close_app | focus_window | 0.989 |
+| Open a fresh Chrome window | launch_app | focus_window | 0.979 |
+| Close the Chrome window (Japanese source) | close_app | focus_window | 0.998 |
+| Open Chrome, find jazz on YouTube, and play it (Korean source) | unknown_or_complex | play_youtube | 0.973 |
 
-| 항목 | 직전 배포본 | 이번 배포본 |
-| --- | ---: | ---: |
-| 정확도 | 0.5772 | 0.6206 |
-| 한국어 | 0.6423 | 0.6504 |
-| 영어 | 0.5772 | 0.6585 |
-| 일본어 | 0.5122 | 0.5528 |
-| 직접 실행 정책 coverage | 0.1301 | 0.1491 |
-| 직접 실행 정책 false_direct | 3 | 4 |
+The first three errors reflect biased vocabulary: the English word “window” and its Japanese equivalent appeared in the focus label but not in the launch or close labels. Augmentation raised the number of rows with the relevant words from 112 to 1,296, pushing the second prediction over the threshold.
 
-세 언어 모두 정확도가 올랐다. 다만 직접 실행 정책 오선택이 3건에서 4건으로
-한 건 늘었다.
+| Attempt (all reverted) | Families added | False direct on test | False direct on reserve |
+|---|---:|---:|---:|
+| Release baseline | 0 | 0 | 4 |
+| Add window expressions to launch | 1 | 111 | 3 |
+| Add launch and close seed families | 2 | 118 | 4 |
+| Replace existing hard negatives with window phrases | 0 | 12 | 4 |
 
-| 입력 | 정답 | 예측 | confidence |
-| --- | --- | --- | ---: |
-| `Close the Chrome window` | close_app | focus_window | 0.989 |
-| `Open a fresh Chrome window` | launch_app | focus_window | 0.979 |
-| `Chromeのウィンドウを閉じて` | close_app | focus_window | 0.998 |
-| `크롬을 켜고 유튜브에서 재즈를 찾아 재생해줘` | unknown_or_complex | play_youtube | 0.973 |
+Adding families shifted the round-robin positions in `assign_family_splits` and moved existing families. The third attempt changed only text in an existing training family, added four training rows, and still raised false directs from zero to twelve. Zero errors on one partition are not guaranteed by design. Stabilize split assignments before revisiting this weakness. Do not train on reserve examples; keep the four findings for Phase 5 argument validation and policy work.
 
-앞의 세 건은 모두 같은 원인이다. 영어 학습 자료에서 `window`라는 낱말은
-`focus_window`에만 나타나고 `launch_app`과 `close_app`에는 한 건도 없다.
-일본어 `ウィンドウ`도 마찬가지다. 그래서 창을 가리키는 낱말이 곧 창 전환
-요청이라는 연결이 굳어진다. 증강이 이 낱말이 담긴 행을 112건에서 1,296건으로
-늘리면서 `Open a fresh Chrome window`가 임계값을 넘었다.
+## Language operations in the variant generator
 
-이 구멍을 메우려고 세 가지를 시도했고 모두 되돌렸다. 측정 결과는 아래와 같다.
+The original generator produced no variants outside Korean. The update introduced language-specific operation tables. Outputs matched the previous version for all 983 clean Korean utterances.
 
-| 시도 | 계열 수 변화 | 시험 false_direct | 예비 false_direct |
-| --- | ---: | ---: | ---: |
-| 배포본 (시도 없음) | - | 0 | 4 |
-| `launch_app` 축에 창 표현 추가 | +1 | 111 | 3 |
-| `launch_app`·`close_app` 씨앗 계열 추가 | +2 | 118 | 4 |
-| hard negative 문장을 창 표현으로 교체 | 0 | 12 | 4 |
+| Operation | Korean | English | Japanese |
+|---|---|---|---|
+| Omit particle/article | Object particle | Article | Object particle |
+| Vary inflection/request style | Formal or informal ending | Placement of request marker | Te-form ending |
+| Swap object and predicate | Yes | No | No |
+| Insert hesitation | Yes | Yes | Yes |
+| Repeat a disfluency | Yes | Yes | Yes |
+| Simulate dictation errors | Yes | Yes | Yes |
+| Remove whitespace | Yes | Join compounds | Yes |
+| Over-segment | Yes | Split compounds | Space after particle or stem |
+| Vary letter case | No | Yes | No |
+| Change number notation | Hangul or digits | Words or digits | Kanji or digits |
+| Remove punctuation | Yes | Yes | Yes |
 
-앞의 두 시도는 계열이 늘면서 `assign_family_splits`의 라운드로빈 위치가 밀려
-분할 전체가 바뀌었다. 세 번째는 계열 수와 분할 카운트를 그대로 둔 채 이미
-학습 쪽에 있는 계열의 문장만 바꿨고 학습 행이 4개만 늘었는데, 그런데도 시험
-파티션 오선택이 0건에서 12건으로 바뀌었다.
+The dataset grew from 16,523 to 35,591 rows: 12,808 Korean, 12,334 Japanese, and 10,449 English. No generated variant collided with a different candidate.
 
-즉 시험 파티션의 false_direct_count가 0이라는 성질은 설계가 보장하는 것이
-아니라 현재 분할 배치에서 성립하는 값이다. 작은 자료 변경에도 크게 흔들린다.
-이 구멍은 분할 안정성을 먼저 고친 뒤에 다뤄야 하며, 그전까지 자료를 건드리는
-수정은 예비 파티션 한 건을 줄이려다 시험 파티션을 크게 망가뜨린다.
+## Generated artifacts
 
-예비 파티션은 평가 전용 자료이므로 여기 나온 문장에 맞춘 학습 자료는 넣지
-않았다. 네 건 모두 Phase 5에서 인자 해석과 안전 정책을 붙일 때 다뤄야 할
-근거로 남긴다.
+| Field | Value |
+|---|---|
+| Dataset version | `decision-dataset-v2` |
+| Augmentation | `true` |
+| Calibration | `temperature-nll-v1` |
+| Temperature | `1.1050137103527577` |
+| Training / calibration / test rows | `18661 / 9947 / 7293` |
+| Rows used | `20299` |
+| Candidates | `41` |
+| Training dataset SHA-256 | `7a73072ae4386101fa4a36a4ae6023d2365b424d590430cf0045b1f430f0c9e2` |
+| Weights SHA-256 | `21c11b92282b46e7091bd40fb538b82ed064596585b67633098c6f1feb183e03` |
 
-## 변형 생성기의 언어 대응
+The original authors report that the `config.json` checksum matched `weights.npz`, with 41 candidates, 8,192 buckets, and a positive calibration value. Runtime writes used a temporary directory.
 
-기존 생성기는 한국어 외의 입력에 빈 목록을 돌려줬다. 이제 언어별 연산 표를
-두고 세 언어를 모두 처리한다. 한국어 표와 알고리즘은 그대로이며, 깨끗한 한국어
-문장 983건에 대해 생성 결과가 이전과 완전히 같음을 확인했다.
+## Phase boundary
 
-| 연산 | 한국어 | 영어 | 일본어 |
-| --- | --- | --- | --- |
-| 조사·관사 생략 | 목적격 조사 | 관사 | 목적격 조사 |
-| 어미·요청형 교체 | 존댓말·반말 어미 | 요청 표현 위치 | て형 어미 |
-| 목적어·서술어 도치 | 적용 | 해당 없음 | 해당 없음 |
-| 머뭇거림 삽입 | 적용 | 적용 | 적용 |
-| 말더듬 반복 | 적용 | 적용 | 적용 |
-| 받아쓰기 오류 | 적용 | 적용 | 적용 |
-| 띄어쓰기 소실 | 적용 | 복합어 결합 | 적용 |
-| 과분할 | 적용 | 복합어 분리 | 조사·어간 뒤 공백 |
-| 대소문자 변형 | 해당 없음 | 적용 | 해당 없음 |
-| 숫자 표기 교체 | 한글 ↔ 숫자 | 영어 ↔ 숫자 | 한자 ↔ 숫자 |
-| 문장부호 제거 | 적용 | 적용 | 적용 |
+Phase 1 was considered complete for policy and call wiring, including the allowlist, permanent exclusions, and `off`, `shadow`, `fast`, and `adaptive` modes. The application default at the time was `fast`, unlike the original proposal's `shadow` default.
 
-자료 행 수는 16,523에서 35,591로 늘었고 언어 구성은 한국어 12,808 / 일본어
-12,334 / 영어 10,449다. 생성 변형이 다른 후보와 같은 문장이 되는 충돌은 0건이다.
+Direct action belongs at the Phase 5 boundary. A model decision is held in memory and is not enough to authorize execution without argument validation and safety policy. The update changed decision data and artifacts without bypassing the ordinary safety flow.
 
-## 생성 결과
+## Historical verification
 
-| 항목 | 값 |
-| --- | --- |
-| 자료 버전 | `decision-dataset-v2` |
-| 증강 사용 | `true` |
-| 보정 방식 | `temperature-nll-v1` |
-| temperature | `1.1050137103527577` |
-| 학습 / 보정 / 시험 행 수 | `18661 / 9947 / 7293` |
-| 사용 행 수 | `20299` |
-| 후보 수 | `41` |
-| 학습 자료 SHA-256 | `7a73072ae4386101fa4a36a4ae6023d2365b424d590430cf0045b1f430f0c9e2` |
-| 가중치 SHA-256 | `21c11b92282b46e7091bd40fb538b82ed064596585b67633098c6f1feb183e03` |
+`Ari.exe --ari-whisper-worker-self-test ko <report-file>` checked only the bundled worker and its stdin/stdout communication (`worker_ipc_only`), not transcription, loading a model, or using a microphone. That check cannot replace human review or voice acceptance on a release PC.
 
-`config.json`의 가중치 SHA-256과 실제 `weights.npz`의 SHA-256이 일치하고, 후보 41개,
-버킷 8,192개, 보정값 양수 조건을 확인했다. 생성 중 런타임 쓰기 경로는 임시 디렉터리로
-격리했다.
-
-## 단계 경계
-
-Phase 1은 정책과 호출 배선 기준으로 완료로 판정한다. 허용 목록, 영구 금지 목록,
-`off`·`shadow`·`fast`·`adaptive` 모드가 연결되어 있으며, 문서상 기본 `shadow`와 달리 현재 앱 기본값은 `fast`이다.
-
-직접 실행 자체는 Phase 5 경계에 둔다. 현재 판정 결과는 메모리에 보관하고, 인자 해석과
-안전 정책 검증이 끝나기 전에는 판정만으로 실행하지 않는다. 따라서 이번 배포는 판정
-품질 자료와 판정 자원을 갱신한 것이며 기존 실행 경로의 안전 절차를 우회하지 않는다.
-
-## 검증
-
-빌드 워크플로는 빌드한 `Ari.exe --ari-whisper-worker-self-test ko <결과 파일>`로 Whisper 워커의 자체 실행과 stdin/stdout IPC만 확인한다. 결과의 `scope=worker_ipc_only`는 모델 로드, 실제 전사 또는 마이크 입력을 시험하지 않았다는 뜻이다. 이 확인은 사람의 판정 자료 검토와 배포 PC 음성 확인을 대체하지 않는다.
-
-다음 명령을 Python 3.11 실행 파일로 수행했다.
+The original authors report running the following from the `VoiceCommand` directory:
 
 ```text
 py -3.11 -m unittest discover -t . -s tests -p "test_*.py"
 ```
 
-결과는 `Ran 585 tests in 37.339s`, `OK (skipped=1)`, 종료 코드 0이었다.
-`ARI_APP_DATA_DIR`는 임시 경로로 격리했고 검증 후 삭제했다.
+They recorded `Ran 585 tests in 37.339s`, `OK (skipped=1)`, and exit code 0. `ARI_APP_DATA_DIR` was isolated in a temporary directory and removed afterward.
 
-구어체와 받아쓰기 오류를 모은 수용 문장 28개로 따로 확인했다. 세 언어 모두
-자료에 없는 문장이다.
+| Language | Passes on 28 previously unseen colloquial or noisy sentences | Previous release |
+|---|---:|---:|
+| Korean | 11 / 11 | 10 / 11 |
+| English | 8 / 9 | 8 / 9 |
+| Japanese | 7 / 8 | 6 / 8 |
+| Total | 26 / 28 | 24 / 28 |
 
-| 언어 | 통과 | 직전 배포본 |
-| --- | ---: | ---: |
-| 한국어 | 11 / 11 | 10 / 11 |
-| 영어 | 8 / 9 | 8 / 9 |
-| 일본어 | 7 / 8 | 6 / 8 |
-| 합계 | 26 / 28 | 24 / 28 |
-
-직전 배포본에서 틀리던 `지금 몇시야`와 `音料を上げて`가 통과로 바뀌었다. 남은 두 건은
-`Could you open the Chrom window`(focus_window, 0.888)와 `三十分後に教えて`
-(get_current_time, 0.390)다. 앞의 것은 위에 적은 `window` 구멍과 같은 원인이고,
-둘 다 confidence가 임계값 0.92에 못 미쳐 직접 실행 후보로 뽑히지 않는다.
+A colloquial Korean question about the current time and a Japanese volume request with a dictation error passed after previously failing. The remaining misses were “Could you open the Chrom window” (`focus_window`, 0.888) and a Japanese “tell me in thirty minutes” utterance (`get_current_time`, 0.390). Neither reached the 0.92 threshold for direct handling.
