@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
     tags: ['ari-ota-v*']
-    paths: ['.github/workflows/ari-ota.yml']
+    paths: ['.github/workflows/ari-ota.yml', 'VoiceCommand/ari_preview.py', 'VoiceCommand/tests/test_ari_target.py']
 permissions:
   contents: read
 concurrency:
@@ -34,7 +34,7 @@ jobs:
           $env:PYTHONPATH = Join-Path $env:GITHUB_WORKSPACE 'VoiceCommand'
           python VoiceCommand/ari_intent.py --validate
           if ($LASTEXITCODE -ne 0) { throw 'Existing model validation failed' }
-          foreach ($suite in @('test_ari_preview.py', 'test_ari_update.py')) {
+          foreach ($suite in @('test_ari_preview.py', 'test_ari_update.py', 'test_ari_target.py')) {
             python -m unittest discover -s VoiceCommand/tests -p $suite -v
             if ($LASTEXITCODE -ne 0) { throw "Packaged preview suite failed: $suite" }
           }

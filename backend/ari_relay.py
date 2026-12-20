@@ -8,7 +8,7 @@ from time import monotonic
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from ari_updates import router as updates_router
 
 PROVIDERS = {
@@ -21,6 +21,30 @@ MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}", re.ASCII)
 app = FastAPI(debug=False, docs_url=None, redoc_url=None, openapi_url=None)
 _calls = deque()
 app.include_router(updates_router)
+
+LANDING = """<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ari | Windows desktop assistant</title>
+<style>
+:root{color-scheme:dark;font:1rem/1.55 system-ui;background:#171b1c;color:#e4eae8}
+main{max-width:39rem;margin:12vh auto;padding:1.5rem}
+h1{font-size:clamp(2rem,8vw,4rem);line-height:1.05;color:#a7efd0;margin:.3em 0}
+h2{margin-top:1.8rem} small{color:#bad0c7} a{color:#a7efd0}
+</style>
+<main><small>ARI · WINDOWS PREVIEW</small><h1>See the target before you act.</h1>
+<p>Ari can suggest a highlight on a screenshot you choose, using Ollama on your Windows PC.
+The suggestion never clicks, and the screenshot does not go to Render.</p>
+<h2>Get the preview</h2>
+<p>The Windows preview is unsigned. <a href="https://github.com/teambugbusters00/Ari-VoiceCommand/actions/workflows/ari-ota.yml">Find builds in GitHub Actions</a>
+with access to the private repository. This page does not install or update Ari.</p>
+<p><a href="/healthz">Backend health</a> · <a href="/v1/capabilities">API capabilities</a></p></main></html>"""
+
+
+@app.get("/", response_class=HTMLResponse)
+async def landing():
+    return HTMLResponse(LANDING, headers={"Content-Security-Policy":
+        "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"})
 
 
 @app.middleware("http")
