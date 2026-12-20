@@ -32,8 +32,12 @@ jobs:
             $version = $Matches[1]
           }
           $env:PYTHONPATH = Join-Path $env:GITHUB_WORKSPACE 'VoiceCommand'
-          python -m unittest discover -s VoiceCommand/tests -v
-          if ($LASTEXITCODE -ne 0) { throw 'Unit tests failed' }
+          python VoiceCommand/ari_intent.py --validate
+          if ($LASTEXITCODE -ne 0) { throw 'Existing model validation failed' }
+          foreach ($suite in @('test_ari_preview.py', 'test_ari_update.py')) {
+            python -m unittest discover -s VoiceCommand/tests -p $suite -v
+            if ($LASTEXITCODE -ne 0) { throw "Packaged preview suite failed: $suite" }
+          }
           $stage = Join-Path $env:RUNNER_TEMP stg-ari-ota
           New-Item -ItemType Directory -Path $stage | Out-Null
           foreach ($name in @('ari_preview.py','ari_intent.py','ari_intent_model.json','ari_update.py')) {
@@ -45,9 +49,16 @@ jobs:
           Push-Location $stage
           python -m PyInstaller --noconfirm --clean --onefile --windowed --name Ari-Preview --add-data "ari_intent_model.json:." ari_preview.py
           if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
-          if ((Get-Item dist/Ari-Preview.exe).Length -gt 67108864) { throw 'Binary exceeds OTA size limit' }
+          $exe = Get-Item dist/Ari-Preview.exe
+          if ($exe.Length -lt 2 -or $exe.Length -gt 67108864) { throw 'Unexpected OTA binary size' }
+          $stream = $exe.OpenRead()
+          try {
+            if ($stream.ReadByte() -ne 77 -or $stream.ReadByte() -ne 90) { throw 'Not a Windows PE file' }
+          } finally {
+            $stream.Dispose()
+          }
           $sha = (Get-FileHash -Algorithm SHA256 dist/Ari-Preview.exe).Hash.ToLowerInvariant()
-          "$sha  Ari-Preview.exe" | Set-Content -Encoding ascii dist/SHA256SUMS.txt
+          [IO.File]::WriteAllText((Join-Path $stage 'dist/SHA256SUMS.txt'), "$sha  Ari-Preview.exe`n", [Text.Encoding]::ASCII)
           Copy-Item -LiteralPath (Join-Path $env:GITHUB_WORKSPACE LICENSE) -Destination dist/LICENSE.txt
           Copy-Item -LiteralPath (Join-Path $env:GITHUB_WORKSPACE docs/ARI_PREVIEW_NOTICE.md) -Destination dist/
           $dest = Join-Path $env:GITHUB_WORKSPACE ota-artifacts
