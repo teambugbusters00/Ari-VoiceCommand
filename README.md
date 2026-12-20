@@ -106,8 +106,4 @@ Contributions are always welcome.
 
 Check the font's usage terms before redistributing or reusing it outside this project.
 
-## License
 
-Copyright © 2026 [DO0OG (MAD_DOGGO)](https://github.com/DO0OG).
-
-Ari is released under the **MIT License**.
