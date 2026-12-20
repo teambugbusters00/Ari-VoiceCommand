@@ -1,0 +1,7 @@
+# Ari screen grounding experiment
+
+A small CPU-trained visual locator. It follows the same task format as a grounding model: given an image and a supported target description, return a box or abstain. It implements a separate linear icon classifier after basic candidate extraction and does not reuse third-party training code or data.
+
+Data is generated locally. The 180 original training screenshots contain four labelled synthetic controls each. Classification uses glyph features; candidate extraction is rule-based. A development set was used to improve glyph normalization. Final evaluation uses a separate fixed seed, layout and color palette relative to training. A positive matches when intersection-over-union with the target is at least 0.5. The out-of-scope checks use blank screens and an unsupported description. See `metrics.json` for the measured results. This does not establish accuracy on real Windows apps, all out-of-scope tasks or full desktop workflows.
+
+Run `python -m pip install -r training/screen_grounding/requirements.txt` then `python training/screen_grounding/train.py --output ./grounding-output`. The output is non-executable JSON model weights and metrics, plus an original example PNG with a highlighted target. The Hindi target name in the example is mapped explicitly; the model is not a general Hindi-language model. This experiment is not bundled with Ari and does not control a desktop or send screenshots anywhere.

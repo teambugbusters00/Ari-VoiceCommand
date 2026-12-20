@@ -1,0 +1,30 @@
+name: Ari screen grounding (CPU)
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [training/screen_grounding/**, .github/workflows/train-screen-grounding.yml]
+permissions:
+  contents: read
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.11'
+      - run: python -m pip install --only-binary=:all: -r training/screen_grounding/requirements.txt
+      - run: python training/screen_grounding/train.py --output grounding-output
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
+        with:
+          name: ari-screen-grounding
+          path: grounding-output/
+          if-no-files-found: error
+          retention-days: 5

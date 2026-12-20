@@ -1,0 +1,10 @@
+{
+  "development_iou_50_hits": 80,
+  "heldout_screens": 80,
+  "iou_50_hits": 79,
+  "mean_iou": 0.9875,
+  "model_sha256": "1b54675c637b1eac4e9a26dcd5b3efcc36fe53bd830046fb79a5c6c9aaa206df",
+  "out_of_scope_checks": 24,
+  "out_of_scope_false_targets": 0,
+  "train_screens": 180
+}
