@@ -1,5 +1,6 @@
 """Publish only the designated Windows release binary, never private GitHub source."""
 import hashlib
+import logging
 import os
 import re
 import tempfile
@@ -11,6 +12,7 @@ from fastapi.responses import FileResponse, RedirectResponse
 from starlette.background import BackgroundTask
 
 router = APIRouter()
+log = logging.getLogger("uvicorn.error")
 API = "https://api.github.com/repos/teambugbusters00/Ari-VoiceCommand"
 NAME = "Ari-Preview.exe"
 TAG = re.compile(r"ari-ota-v((?:0|[1-9][0-9]{0,3})\.(?:0|[1-9][0-9]{0,3})\.(?:0|[1-9][0-9]{0,3}))", re.ASCII)
@@ -61,9 +63,11 @@ async def release_record(version=None):
         async with httpx.AsyncClient(timeout=10, trust_env=False, follow_redirects=False) as client:
             response = await client.get(API + "/releases", headers=headers, params={"per_page": 30})
             if response.status_code != 200:
+                log.warning("Ari release list returned upstream HTTP %d", response.status_code)
                 raise HTTPException(503, "Updates are temporarily unavailable")
             records = response.json()
-    except (httpx.HTTPError, ValueError):
+    except (httpx.HTTPError, ValueError) as exc:
+        log.warning("Ari release list could not be read (%s)", type(exc).__name__)
         raise HTTPException(503, "Updates are temporarily unavailable") from None
     release = choose_release(records, version) if isinstance(records, list) else None
     if release is None:
